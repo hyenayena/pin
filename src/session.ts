@@ -7,7 +7,18 @@ import type {Pairings, Pending} from './pairing.js';
 import {b64, ephemeral, hmac, newNonce, NONCE_BYTES, open, seal, sessionChannel, shared, type Channel} from './protocol.js';
 import type {WsConnection} from './ws.js';
 
-export type Runtime = {devices: Devices; pairings: Pairings; bridge: ChatBridge; firmware: FirmwareStore; log: Logger};
+// redact: the chat's own redaction (its provider's, and the log's registered secrets) for everything sent to a pin.
+export type Runtime = {devices: Devices; pairings: Pairings; bridge: ChatBridge; firmware: FirmwareStore; log: Logger; redact?: (text: string) => string};
+
+/** Every string of a message through the redactor: a chat can show a secret it read, and a pin is a second screen. */
+export function redactDeep<T>(value: T, redact: (s: string) => string, depth = 0): T {
+	if (typeof value === 'string') return redact(value) as T;
+	if (depth > 16 || typeof value !== 'object' || value === null) return value;
+	if (Array.isArray(value)) return value.map(v => redactDeep(v, redact, depth + 1)) as T;
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = redactDeep(v, redact, depth + 1);
+	return out as T;
+}
 
 export type LivePin = {name: string; fw: string; since: number; remote: string; send(m: PinMessage): void; close(): void};
 
@@ -56,7 +67,8 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 
 	const sendSealed = (m: PinMessage): void => {
 		if (!ch || ws.closed) return;
-		ws.sendBinary(seal(ch, Buffer.from(JSON.stringify(m), 'utf8')));
+		const safe = rt.redact ? redactDeep(m, rt.redact) : m;
+		ws.sendBinary(seal(ch, Buffer.from(JSON.stringify(safe), 'utf8')));
 	};
 
 	const startPairing = (msg: Record<string, unknown>): void => {
@@ -64,6 +76,7 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		if (typeof msg['id'] !== 'string' || !/^[0-9a-f]{16}$/.test(msg['id']) || !ed) return fail('invalid');
 		const eph = ephemeral();
 		pending = {
+			remote: ws.remote,
 			id: msg['id'],
 			ed,
 			eph,

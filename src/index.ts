@@ -2,7 +2,7 @@ import type {ModulePlugin} from '../../../src/api.js';
 import {ChatBridge} from './bridge.js';
 import {createPinCommand} from './commands.js';
 import {LIMITS, PIN_PATH} from './config.js';
-import {currentChat, newHostChat} from './deps/chat.js';
+import {chatProvider, currentChat, newHostChat} from './deps/chat.js';
 import {clientAddress, registerRoute, registerUpgrade} from './deps/web.js';
 import {Devices} from './devices.js';
 import {FirmwareStore} from './firmware.js';
@@ -20,6 +20,12 @@ const plugin: ModulePlugin = host => {
 		bridge: new ChatBridge(() => currentChat()?.session, log, () => newHostChat('user')),
 		firmware: new FirmwareStore(host.dataDir),
 		log,
+		redact: text => {
+			const c = currentChat();
+			const own = c ? chatProvider(c.providerId)?.redact : undefined;
+			const once = own ? own(text) : text;
+			return log.redact ? log.redact(once) : once;
+		},
 	};
 	const gate = new RateGate();
 	let started = false;

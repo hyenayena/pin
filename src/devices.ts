@@ -93,12 +93,12 @@ export class Devices {
 
 	async freeName(wanted: string | undefined): Promise<string> {
 		const taken = new Set((await this.list()).map(p => p.name));
+		if (taken.size >= LIMITS.pins) throw new DevicesError(`At most ${LIMITS.pins} pins can be paired`);
 		if (wanted !== undefined) {
 			if (!NAME_RE.test(wanted)) throw new DevicesError('A pin name is a lowercase letter, then letters, digits or "-", at most 24 characters');
 			if (taken.has(wanted)) throw new DevicesError(`There is already a pin named "${wanted}"`);
 			return wanted;
 		}
-		if (taken.size >= LIMITS.pins) throw new DevicesError(`At most ${LIMITS.pins} pins can be paired`);
 		for (let i = 1; ; i++) {
 			const n = i === 1 ? 'pin' : `pin${i}`;
 			if (!taken.has(n)) return n;

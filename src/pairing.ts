@@ -2,6 +2,7 @@ import {LIMITS} from './config.js';
 import {hmac, pairKeys, sameBytes, shared, type Ephemeral, type PairKeys} from './protocol.js';
 
 export type Pending = {
+	remote: string;
 	id: string;
 	ed: Buffer;
 	eph: Ephemeral;
@@ -32,6 +33,8 @@ export class Pairings {
 	add(p: Pending): boolean {
 		this.sweep();
 		if (this.#pending.size >= LIMITS.pendingPairings) return false;
+		// One waiting pin per address: a single client cannot hold every slot and keep the user from pairing.
+		for (const other of this.#pending) if (other.remote === p.remote) return false;
 		this.#pending.add(p);
 		return true;
 	}
