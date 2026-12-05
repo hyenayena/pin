@@ -16,7 +16,7 @@ A paired pin answers questions and allows or denies tool calls as you do. `pin f
 - `pin update [name]` (safe): offer the firmware to online pins now; the pin asks before it installs. Pins are also offered newer firmware when they connect and can ask from their settings.
 
 ## The chat
-The bridge follows the chat this process holds (chat's `currentChat()`): messages, the answer being written, tool activity, questions and permissions go to every online pin; messages and answers come back. A message sent while the chat answers waits (up to 3) until it is idle. Since the web server runs in the background service and chats in `./yena` windows, the pin sees a chat only once the chat lives outside the window (PIN-3); until then it says that no chat is open.
+The bridge follows the chat this process holds (chat's `currentChat()`): messages, the answer being written, tool activity, questions and permissions go to every online pin; messages and answers come back. A message sent while the chat answers waits (up to 3) until it is idle. The chat lives in yena's service (chat 0.7.37), so the pin shows the same chat as the windows. New chat on the pin, or a message when none is open, opens a fresh one there.
 
 ## Limits and safety
 - `/pin` is a public WebSocket: an `Origin` header is refused (no browser), 30 upgrades per address per minute, 16 sockets that have not authenticated, 20 s for the handshake (10 minutes while pairing), at most 4 pins waiting to pair and 8 paired, 64 KiB per message, 1 MiB send queue, pings every 20 s and a close after 70 s of silence.

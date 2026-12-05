@@ -139,7 +139,7 @@ test('a pin pairs with the code it shows and then opens a sealed session', async
 	assert.deepEqual(sync[0], {t: 'chat', state: 'none', title: ''});
 	c.ws.events.onBinary(seal(c.ch, Buffer.from(JSON.stringify({t: 'send', x: 'hi'}))));
 	await tick();
-	assert.deepEqual(c.recv(), [{t: 'err', x: 'No chat is open in Yena'}]);
+	assert.deepEqual(c.recv(), [{t: 'err', x: 'Start a new chat in Yena'}]);
 	c.ws.close(1000);
 	assert.equal(livePins().has('desk'), false);
 });

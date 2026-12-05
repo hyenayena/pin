@@ -73,10 +73,25 @@ export class ChatBridge {
 	#liveTimer: NodeJS.Timeout | undefined;
 	#queue: string[] = [];
 	#poll: NodeJS.Timeout | undefined;
+	readonly #opener: (() => Promise<void>) | undefined;
 
-	constructor(source: ChatSource, log: Logger) {
+	// opener: a new chat in yena (the pin's "New chat", and a message when none is open).
+	constructor(source: ChatSource, log: Logger, opener?: () => Promise<void>) {
 		this.#source = source;
 		this.#log = log;
+		this.#opener = opener;
+	}
+
+	async #openNew(): Promise<PinMessage[] | undefined> {
+		if (!this.#opener) return [{t: 'err', x: 'Start a new chat in Yena'}];
+		try {
+			await this.#opener();
+		} catch (err) {
+			this.#log.warn('pin new chat failed', {err});
+			return [{t: 'err', x: sanitizeText((err as Error).message ?? 'No new chat', 160)}];
+		}
+		this.follow();
+		return undefined;
 	}
 
 	start(): void {
@@ -204,7 +219,13 @@ export class ChatBridge {
 				const text = typeof msg['x'] === 'string' ? msg['x'].trim() : '';
 				if (!text) return [];
 				if (text.length > LIMITS.sendChars) return [{t: 'err', x: 'The message is too long'}];
-				if (!s || s.state === 'closed') return [{t: 'err', x: 'No chat is open in Yena'}];
+				if (!s || s.state === 'closed') {
+					const failed = await this.#openNew();
+					if (failed) return failed;
+					const opened = this.#source();
+					if (!opened || opened.state !== 'idle') return [{t: 'err', x: 'No chat is open in Yena'}];
+					return this.handle(msg);
+				}
 				if (s.state === 'running') {
 					if (this.#queue.length >= 3) return [{t: 'err', x: 'Yena is busy; wait for the answer'}];
 					this.#queue.push(text);
@@ -233,7 +254,8 @@ export class ChatBridge {
 				if (s && s.state === 'running') await s.interrupt();
 				return [];
 			case 'new':
-				return [{t: 'err', x: 'Start a new chat in Yena'}];
+				this.#queue = [];
+				return (await this.#openNew()) ?? [];
 			default:
 				return [];
 		}

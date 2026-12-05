@@ -189,3 +189,18 @@ test('the bridge follows the chat, relays its events and takes the pin\'s messag
 	assert.deepEqual(f.answers, [['t1', {kind: 'allow'}]]);
 	assert.deepEqual(await bridge.handle({t: 'answer', id: 'nope', k: 'allow'}), [{t: 'asked', id: 'nope'}]);
 });
+
+test('a message with no chat open starts one through the opener; without an opener the pin is told to start it in Yena', async () => {
+	let f: ReturnType<typeof fakeSession> | undefined;
+	const bridge = new ChatBridge(() => f?.s, noopLog, async () => {
+		f = fakeSession();
+	});
+	assert.deepEqual(await bridge.handle({t: 'send', x: 'hi'}), []);
+	assert.equal(f?.sent.length, 1);
+	assert.deepEqual(await bridge.handle({t: 'new'}), []);
+	assert.equal(f?.sent.length, 0);
+	const none = new ChatBridge(() => undefined, noopLog);
+	assert.deepEqual(await none.handle({t: 'new'}), [{t: 'err', x: 'Start a new chat in Yena'}]);
+	const broken = new ChatBridge(() => undefined, noopLog, async () => undefined);
+	assert.deepEqual(await broken.handle({t: 'send', x: 'hi'}), [{t: 'err', x: 'No chat is open in Yena'}]);
+});

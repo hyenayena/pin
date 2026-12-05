@@ -2,7 +2,7 @@ import type {ModulePlugin} from '../../../src/api.js';
 import {ChatBridge} from './bridge.js';
 import {createPinCommand} from './commands.js';
 import {LIMITS, PIN_PATH} from './config.js';
-import {currentChat} from './deps/chat.js';
+import {currentChat, newHostChat} from './deps/chat.js';
 import {clientAddress, registerRoute, registerUpgrade} from './deps/web.js';
 import {Devices} from './devices.js';
 import {FirmwareStore} from './firmware.js';
@@ -17,7 +17,7 @@ const plugin: ModulePlugin = host => {
 	const rt: Runtime = {
 		devices: new Devices(host.credentials, host.dataDir, log),
 		pairings: new Pairings(),
-		bridge: new ChatBridge(() => currentChat()?.session, log),
+		bridge: new ChatBridge(() => currentChat()?.session, log, () => newHostChat('user')),
 		firmware: new FirmwareStore(host.dataDir),
 		log,
 	};
