@@ -1,0 +1,136 @@
+import {mkdir, readdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+/**
+ * Emotions of the pin's eyes: one JSON file each in <data>/emotions (`.yena/pin/emotions` on the host), edited on
+ * the /pin/eyes page or by hand. The pin glides between key poses of the open emotion; yenapin's eyes.c reads the
+ * same format with the same ranges.
+ */
+
+export const POSE = {
+	open: [0, 1, 1],
+	w: [24, 130, 72],
+	h: [24, 150, 84],
+	r: [0, 1, 0.45],
+	tilt: [-40, 40, 0],
+	top: [0, 0.9, 0],
+	bottom: [0, 0.9, 0],
+	gx: [-1, 1, 0],
+	gy: [-1, 1, 0],
+	shine: [0, 1, 0.7],
+	gap: [70, 220, 128],
+} as const satisfies Record<string, readonly [number, number, number]>;
+
+export type PoseField = keyof typeof POSE;
+export type Key = {t: number; ease: 'smooth' | 'linear'} & Record<PoseField, number>;
+export type Emotion = {v: 1; name: string; color: string; loop: number; blink: [number, number]; wander: number; keys: Key[]};
+
+export const EMOTION_NAME = /^[a-z][a-z0-9-]{0,23}$/;
+export const EMOTION_LIMITS = {emotions: 16, keys: 12, fileBytes: 16 * 1024} as const;
+const COLOR = /^#[0-9a-f]{6}$/;
+
+export class EmotionError extends Error {}
+
+const n = (v: unknown, lo: number, hi: number, def: number): number => {
+	const x = typeof v === 'number' && Number.isFinite(v) ? v : def;
+	return Math.round(Math.min(hi, Math.max(lo, x)) * 1000) / 1000;
+};
+
+/** A checked, normalized emotion, or an EmotionError saying what is wrong. */
+export function readEmotion(raw: unknown): Emotion {
+	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new EmotionError('An emotion is a JSON object');
+	const o = raw as Record<string, unknown>;
+	const name = o['name'];
+	if (typeof name !== 'string' || !EMOTION_NAME.test(name)) throw new EmotionError('The name is a lowercase letter, then letters, digits or "-", at most 24 characters');
+	const color = typeof o['color'] === 'string' ? o['color'].toLowerCase() : '#8ce6ff';
+	if (!COLOR.test(color)) throw new EmotionError('The color is #rrggbb');
+	const loop = n(o['loop'], 0.2, 60, 4);
+	const blink = Array.isArray(o['blink']) ? o['blink'] : [];
+	const bmin = n(blink[0], 0, 60, 3);
+	const bmax = n(blink[1], bmin, 60, Math.max(bmin, 6));
+	const keysIn = o['keys'];
+	if (!Array.isArray(keysIn) || keysIn.length === 0) throw new EmotionError('An emotion has at least one key pose');
+	if (keysIn.length > EMOTION_LIMITS.keys) throw new EmotionError(`At most ${EMOTION_LIMITS.keys} key poses`);
+	let last = -1;
+	const keys = keysIn.map((k, i) => {
+		if (typeof k !== 'object' || k === null) throw new EmotionError(`Key ${i + 1} is not an object`);
+		const kr = k as Record<string, unknown>;
+		const t = n(kr['t'], 0, loop, 0);
+		if (t < last) throw new EmotionError('Key poses are in time order');
+		last = t;
+		const key = {t, ease: kr['ease'] === 'linear' ? 'linear' : 'smooth'} as Key;
+		for (const [f, [lo, hi, def]] of Object.entries(POSE) as [PoseField, readonly [number, number, number]][]) key[f] = n(kr[f], lo, hi, def);
+		return key;
+	});
+	return {v: 1, name, color, loop, blink: [bmin, bmax], wander: n(o['wander'], 0, 1, 0.3), keys};
+}
+
+const BUNDLED = fileURLToPath(new URL('../emotions/', import.meta.url));
+
+export class Emotions {
+	readonly #dir: string;
+	readonly #bundled: string;
+	#ready: Promise<void> | undefined;
+
+	constructor(dataDir: string, bundled: string = BUNDLED) {
+		this.#dir = path.join(dataDir, 'emotions');
+		this.#bundled = bundled;
+	}
+
+	/** The folder is created with the examples the first time; after that it is the user's. */
+	#init(): Promise<void> {
+		this.#ready ??= (async () => {
+			try {
+				await readdir(this.#dir);
+				return;
+			} catch {}
+			await mkdir(this.#dir, {recursive: true, mode: 0o700});
+			for (const f of await readdir(this.#bundled).catch(() => [] as string[])) {
+				if (!f.endsWith('.json')) continue;
+				await writeFile(path.join(this.#dir, f), await readFile(path.join(this.#bundled, f)), {mode: 0o600});
+			}
+		})();
+		return this.#ready;
+	}
+
+	/** Every emotion that reads; a broken file is skipped (and named in `broken`). */
+	async list(): Promise<{emotions: Emotion[]; broken: string[]}> {
+		await this.#init();
+		const emotions: Emotion[] = [];
+		const broken: string[] = [];
+		const files = (await readdir(this.#dir)).filter(f => f.endsWith('.json')).sort();
+		for (const f of files) {
+			try {
+				const text = await readFile(path.join(this.#dir, f), 'utf8');
+				if (text.length > EMOTION_LIMITS.fileBytes) throw new EmotionError('too large');
+				const e = readEmotion(JSON.parse(text));
+				if (`${e.name}.json` !== f) throw new EmotionError('the name differs from the file name');
+				if (emotions.length < EMOTION_LIMITS.emotions) emotions.push(e);
+			} catch {
+				broken.push(f);
+			}
+		}
+		return {emotions, broken};
+	}
+
+	async save(raw: unknown): Promise<Emotion> {
+		const e = readEmotion(raw);
+		const {emotions} = await this.list();
+		if (!emotions.some(x => x.name === e.name) && emotions.length >= EMOTION_LIMITS.emotions) throw new EmotionError(`At most ${EMOTION_LIMITS.emotions} emotions`);
+		const file = path.join(this.#dir, `${e.name}.json`);
+		const tmp = `${file}.${process.pid}.tmp`;
+		await writeFile(tmp, `${JSON.stringify(e, null, '\t')}\n`, {mode: 0o600});
+		await rename(tmp, file);
+		return e;
+	}
+
+	async remove(name: string): Promise<boolean> {
+		if (!EMOTION_NAME.test(name)) throw new EmotionError('Not an emotion name');
+		await this.#init();
+		const file = path.join(this.#dir, `${name}.json`);
+		const had = await readFile(file).then(() => true, () => false);
+		await rm(file, {force: true});
+		return had;
+	}
+}

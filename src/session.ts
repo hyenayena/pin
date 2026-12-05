@@ -2,6 +2,7 @@ import type {Logger} from '../../../src/api.js';
 import type {ChatBridge, PinMessage} from './bridge.js';
 import {LIMITS} from './config.js';
 import type {Devices} from './devices.js';
+import type {Emotions} from './emotions.js';
 import {pinGlyphs} from './glyphs.js';
 import {newer, type FirmwareStore} from './firmware.js';
 import type {Pairings, Pending} from './pairing.js';
@@ -9,7 +10,7 @@ import {b64, ephemeral, hmac, newNonce, NONCE_BYTES, open, seal, sessionChannel,
 import type {WsConnection} from './ws.js';
 
 // redact: the chat's own redaction (its provider's, and the log's registered secrets) for everything sent to a pin.
-export type Runtime = {devices: Devices; pairings: Pairings; bridge: ChatBridge; firmware: FirmwareStore; log: Logger; redact?: (text: string) => string};
+export type Runtime = {devices: Devices; pairings: Pairings; bridge: ChatBridge; firmware: FirmwareStore; log: Logger; redact?: (text: string) => string; emotions?: Emotions};
 
 /** Every string of a message through the redactor: a chat can show a secret it read, and a pin is a second screen. */
 export function redactDeep<T>(value: T, redact: (s: string) => string, depth = 0): T {
@@ -25,6 +26,13 @@ export type LivePin = {name: string; fw: string; since: number; remote: string; 
 
 const live = new Map<string, LivePin>();
 export const livePins = (): ReadonlyMap<string, LivePin> => live;
+
+/** The pin's emotions: each one, then the names (the pin drops the ones Yena no longer has). */
+export async function emotionMessages(rt: Runtime): Promise<PinMessage[]> {
+	if (!rt.emotions) return [];
+	const {emotions} = await rt.emotions.list();
+	return [...emotions.map(e => ({t: 'emotion', e}) as PinMessage), {t: 'emotions', names: emotions.map(e => e.name)}];
+}
 
 const DEV_RE = /^p[0-9a-f]{12}$/;
 const FW_RE = /^\d+\.\d+\.\d+$/;
@@ -143,6 +151,7 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		void rt.devices.touch(pin.name, fw);
 		sendSealed({t: 'ready', name: pin.name});
 		detach = rt.bridge.attach(sendSealed);
+		for (const m of await emotionMessages(rt).catch(err => (log.warn('pin emotions not read', {err}), []))) sendSealed(m);
 		const offer = await updateOffer(rt, fw);
 		if (offer['ver']) sendSealed(offer);
 	};

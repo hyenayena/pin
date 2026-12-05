@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import {mkdtemp, readdir, readFile, writeFile} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {test} from 'node:test';
+import {EmotionError, Emotions, readEmotion} from '../src/emotions.js';
+
+const tmp = (): Promise<string> => mkdtemp(path.join(os.tmpdir(), 'pin-emotions-'));
+
+test('the bundled examples read and seed an empty folder once', async () => {
+	const dir = await tmp();
+	const store = new Emotions(dir);
+	const {emotions, broken} = await store.list();
+	assert.deepEqual(emotions.map(e => e.name).sort(), ['angry', 'calm', 'sad']);
+	assert.deepEqual(broken, []);
+	await store.remove('sad');
+	const again = await new Emotions(dir).list();
+	assert.deepEqual(again.emotions.map(e => e.name).sort(), ['angry', 'calm'], 'a deleted example does not come back');
+});
+
+test('an emotion is checked and clamped', () => {
+	assert.throws(() => readEmotion({name: 'Bad Name', keys: [{}]}), EmotionError);
+	assert.throws(() => readEmotion({name: '../x', keys: [{}]}), EmotionError);
+	assert.throws(() => readEmotion({name: 'ok', keys: []}), EmotionError);
+	assert.throws(() => readEmotion({name: 'ok', color: 'red', keys: [{}]}), EmotionError);
+	assert.throws(() => readEmotion({name: 'ok', keys: [{t: 2}, {t: 1}]}), EmotionError);
+	assert.throws(() => readEmotion({name: 'ok', keys: Array.from({length: 13}, () => ({}))}), EmotionError);
+	const e = readEmotion({name: 'ok', loop: 2, blink: [5, 1], keys: [{t: 9, open: 7, tilt: -90, gx: 'x'}]});
+	assert.equal(e.keys[0]?.t, 2);
+	assert.equal(e.keys[0]?.open, 1);
+	assert.equal(e.keys[0]?.tilt, -40);
+	assert.equal(e.keys[0]?.gx, 0);
+	assert.deepEqual(e.blink, [5, 5]);
+	assert.equal(e.color, '#8ce6ff');
+});
+
+test('save writes a normalized file and skips broken ones on read', async () => {
+	const dir = await tmp();
+	const store = new Emotions(dir);
+	await store.list();
+	const saved = await store.save({name: 'happy', color: '#FFCC00', keys: [{bottom: 0.4, extra: 1}]});
+	assert.equal(saved.color, '#ffcc00');
+	const file = JSON.parse(await readFile(path.join(dir, 'emotions', 'happy.json'), 'utf8'));
+	assert.equal(file.keys[0].extra, undefined);
+	await writeFile(path.join(dir, 'emotions', 'oops.json'), '{not json');
+	await writeFile(path.join(dir, 'emotions', 'other.json'), JSON.stringify(saved));
+	const {emotions, broken} = await store.list();
+	assert.ok(emotions.some(e => e.name === 'happy'));
+	assert.deepEqual(broken.sort(), ['oops.json', 'other.json']);
+	assert.ok(!(await readdir(path.join(dir, 'emotions'))).some(f => f.endsWith('.tmp')));
+	await assert.rejects(store.remove('../devices'), EmotionError);
+});

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pin eyes</title>
+<link rel="stylesheet" href="/pin/eyes.css">
+<script src="/pin/eyes.js" defer></script>
+</head>
+<body>
+<header>
+	<h1>Pin eyes</h1>
+	<span id="status" class="dim"></span>
+</header>
+<main>
+	<aside id="side">
+		<ul id="list"></ul>
+		<div class="row">
+			<button id="new">New</button>
+			<button id="dup">Duplicate</button>
+		</div>
+		<button id="del" class="danger">Delete</button>
+		<p class="dim small">Files: <code>.yena/pin/emotions/&lt;name&gt;.json</code></p>
+	</aside>
+
+	<section id="stage">
+		<div id="pin"><canvas id="view" width="466" height="466"></canvas></div>
+		<div class="row center">
+			<button id="playpause">Pause</button>
+			<button id="topin" class="accent">Play on pin</button>
+		</div>
+		<p class="dim small center">Tap another emotion on the left to see the transition.</p>
+	</section>
+
+	<section id="edit">
+		<div class="grid">
+			<label>Name <input id="name" maxlength="24" spellcheck="false"></label>
+			<label>Color <input id="color" type="color"></label>
+			<label>Loop, s <input id="loop" type="number" min="0.2" max="60" step="0.1"></label>
+			<label>Blink every, s <span class="pair"><input id="bmin" type="number" min="0" max="60" step="0.1"><input id="bmax" type="number" min="0" max="60" step="0.1"></span></label>
+			<label class="wide">Wander <input id="wander" type="range" min="0" max="1" step="0.01"></label>
+		</div>
+
+		<div id="timeline">
+			<div id="track"><div id="head"></div></div>
+			<div class="row">
+				<button id="addkey">+ Key at playhead</button>
+				<button id="delkey">Remove key</button>
+				<label class="inline">Ease <select id="ease"><option value="smooth">smooth</option><option value="linear">linear</option></select></label>
+			</div>
+		</div>
+
+		<div id="pose"></div>
+
+		<div class="row">
+			<button id="save" class="accent">Save</button>
+			<span id="dirty" class="dim small"></span>
+		</div>
+	</section>
+</main>
+</body>
+</html>

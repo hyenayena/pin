@@ -5,6 +5,8 @@ import {LIMITS, PIN_PATH} from './config.js';
 import {chatProvider, currentChat, newHostChat} from './deps/chat.js';
 import {clientAddress, registerRoute, registerUpgrade} from './deps/web.js';
 import {Devices} from './devices.js';
+import {Emotions} from './emotions.js';
+import {registerEyesPages} from './eyes-web.js';
 import {FirmwareStore} from './firmware.js';
 import {noopLog} from './log.js';
 import {Pairings} from './pairing.js';
@@ -14,7 +16,9 @@ import {RateGate} from './rate.js';
 
 const plugin: ModulePlugin = host => {
 	const log = (host.log ?? noopLog).child('pin');
+	const emotions = new Emotions(host.dataDir);
 	const rt: Runtime = {
+		emotions,
 		devices: new Devices(host.credentials, host.dataDir, log),
 		pairings: new Pairings(),
 		bridge: new ChatBridge(() => currentChat()?.session, log, () => newHostChat('user')),
@@ -66,6 +70,7 @@ const plugin: ModulePlugin = host => {
 			return {status: 200, type: 'application/octet-stream', body: bytes};
 		},
 	});
+	registerEyesPages(rt, emotions);
 	log.debug('plugin loaded', {limit: LIMITS.pins});
 	return [createPinCommand(rt)];
 };

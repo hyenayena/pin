@@ -17,8 +17,18 @@ A paired pin answers questions and allows or denies tool calls as you do. `pin f
 ## The chat
 The bridge follows the chat this process holds (chat's `currentChat()`): messages, the answer being written, tool activity, questions and permissions go to every online pin; messages and answers come back. A message sent while the chat answers waits (up to 3) until it is idle. The chat lives in yena's service (chat 0.7.37), so the pin shows the same chat as the windows. New chat on the pin, or a message when none is open, opens a fresh one there.
 
+## Eyes and emotions
+The pin draws two eyes above everything it shows. An emotion is a loop of key poses (openness, size, roundness, brow
+tilt, upper and lower lids, gaze, shine, spacing) and a color; the pin glides between the poses and between emotions on
+critically damped springs, and adds blinks, small glances and breathing on its own.
+- Files: `<data>/emotions/<name>.json` (`.yena/pin/emotions/`), seeded with `calm`, `angry` and `sad` the first time;
+  edit them by hand or on the page **`/pin/eyes`** (signed-in): live preview drawn the same way as on the pin, a
+  timeline of key poses, sliders, Save (online pins get it at once) and Play on pin.
+- A pin gets every emotion when it comes online; the one picked on the pin (Settings → Emotions) stays its choice.
+- At most 16 emotions and 12 key poses each; names are `[a-z][a-z0-9-]{0,23}`; numbers are clamped to their ranges.
+
 ## Limits and safety
 - `/pin` is a public WebSocket: an `Origin` header is refused (no browser), 30 upgrades per address per minute, 16 sockets that have not authenticated, 20 s for the handshake (10 minutes while pairing), at most 4 pins waiting to pair and 8 paired, 64 KiB per message, 1 MiB send queue, pings every 20 s and a close after 70 s of silence.
 - Every frame after the handshake is sealed (ChaCha20-Poly1305, per-direction counters, fresh X25519 keys per connection); one that does not open ends the connection.
 - `/pin/fw/<token>` is a public GET that serves the firmware only with a token yena gave a pin over the sealed channel (10 minutes); integrity comes from the SHA-256 the pin got the same way.
-- Logs: metadata only (pin names, versions, outcomes); never keys, codes or chat text. `<data>/pins.json` (0600): device ids, paired, last seen, firmware. `<data>/firmware/` (0600): the image and its manifest.
+- Logs: metadata only (pin names, versions, outcomes); never keys, codes or chat text. `<data>/pins.json` (0600): device ids, paired, last seen, firmware. `<data>/firmware/` (0600): the image and its manifest. `<data>/emotions/` (0600 files).
