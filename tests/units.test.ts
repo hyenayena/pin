@@ -216,3 +216,14 @@ test('a pin sees chat text through the redactor, and one address holds at most o
 	assert.equal(pairings.add(pending('1.2.3.4')), false);
 	assert.equal(pairings.add(pending('5.6.7.8')), true);
 });
+
+test('emoji sequences become what the pin can draw', async () => {
+	const {pinGlyphs} = await import('../src/glyphs.js');
+	assert.equal(pinGlyphs('ok ✅ done 👍🏽'), 'ok ✅ done 👍');
+	assert.equal(pinGlyphs('❤️ and ⚠️'), '❤ and ⚠');
+	assert.equal(pinGlyphs('family 👨‍👩‍👧 here'), 'family 👨 here');
+	assert.equal(pinGlyphs('🧑🏻‍💻 codes'), '🧑 codes');
+	assert.equal(pinGlyphs('Kyiv 🇺🇦, 1️⃣ #️⃣'), 'Kyiv UA, 1 #');
+	assert.equal(pinGlyphs('🏴󠁧󠁢󠁥󠁮󠁧󠁿 🏳️‍🌈'), '🏴 🏳');
+	assert.equal(pinGlyphs('plain text → fine'), 'plain text → fine');
+});

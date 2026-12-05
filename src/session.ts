@@ -2,6 +2,7 @@ import type {Logger} from '../../../src/api.js';
 import type {ChatBridge, PinMessage} from './bridge.js';
 import {LIMITS} from './config.js';
 import type {Devices} from './devices.js';
+import {pinGlyphs} from './glyphs.js';
 import {newer, type FirmwareStore} from './firmware.js';
 import type {Pairings, Pending} from './pairing.js';
 import {b64, ephemeral, hmac, newNonce, NONCE_BYTES, open, seal, sessionChannel, shared, type Channel} from './protocol.js';
@@ -67,7 +68,8 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 
 	const sendSealed = (m: PinMessage): void => {
 		if (!ch || ws.closed) return;
-		const safe = rt.redact ? redactDeep(m, rt.redact) : m;
+		const redact = rt.redact;
+		const safe = redactDeep(m, s => pinGlyphs(redact ? redact(s) : s));
 		ws.sendBinary(seal(ch, Buffer.from(JSON.stringify(safe), 'utf8')));
 	};
 
