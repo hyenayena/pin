@@ -89,7 +89,7 @@ async function firmware(rt: Runtime, ctx: CommandContext, args: string[], fetche
 		ctx.print(fw ? `yenapin ${fw.version}, ${fw.size} bytes, sha256 ${fw.sha256}, fetched ${fw.fetchedAt}` : `No firmware yet: pin firmware fetch [<version>] (releases of ${YENAPIN_REPO})`);
 		return;
 	}
-	if (sub !== 'fetch') throw commandError('usage', 'Usage: pin firmware [fetch [<version>]]');
+	if (sub !== 'fetch') throw commandError('usage', 'Usage: pin firmware [fetch [version]]');
 	try {
 		const fw = await rt.firmware.fetchRelease(version, fetcher);
 		rt.log.info('pin firmware fetched', {version: fw.version});
@@ -136,10 +136,18 @@ export function createPinCommand(rt: Runtime, fetcher?: Fetcher): Command {
 			{name: 'forget', usage: 'pin forget <name>', description: 'Unpair a pin and drop its key', agent: 'deny', args: [{name: 'name', description: 'The pin'}]},
 			{
 				name: 'firmware',
-				usage: 'pin firmware [fetch [<version>]]',
-				description: 'Show the firmware yena hands out, or fetch a release of yenapin from GitHub',
-				agent: 'confirm',
-				args: [{name: 'version', description: 'x.y.z (default the latest release)'}],
+				usage: 'pin firmware',
+				description: 'Show the firmware yena hands out; fetch gets a release of yenapin from GitHub',
+				agent: 'safe',
+				subcommands: [
+					{
+						name: 'fetch',
+						usage: 'pin firmware fetch [version]',
+						description: 'Download a release of yenapin, check it and hand it out to the pins',
+						agent: 'confirm',
+						args: [{name: 'version', description: 'x.y.z (default the latest release)'}],
+					},
+				],
 			},
 			{name: 'update', usage: 'pin update [name]', description: 'Offer the firmware to online pins now; the pin asks before it installs', agent: 'safe', args: [{name: 'name', description: 'One pin (default every online pin)'}]},
 		],
