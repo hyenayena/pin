@@ -2,9 +2,8 @@ import type {Command, CommandContext, StyledBlock} from '../../../src/api.js';
 import {commandError, line, printStyled, sanitizeText, span, table} from './deps/core.js';
 import {webStatus} from './deps/web.js';
 import {DevicesError} from './devices.js';
-import {YENAPIN_REPO, type Fetcher} from './firmware.js';
 import {newDeviceId, normalizeCode} from './protocol.js';
-import {livePins, updateOffer, type Runtime} from './session.js';
+import {livePins, type Runtime} from './session.js';
 
 const clip = (s: string, n = 200): string => sanitizeText(s, n);
 
@@ -20,7 +19,9 @@ async function status(rt: Runtime, ctx: CommandContext): Promise<void> {
 	const server = ctx.headless ? 'not running in this process' : s.state === 'running' ? `listening at /pin on the web server (port ${s.port})` : `the web server is ${s.state}`;
 	blocks.push(line(span('Server    ', {tone: 'muted'}), span(server, {tone: s.state === 'running' ? 'ok' : 'warn'})));
 	const fw = await rt.firmware.current();
-	blocks.push(line(span('Firmware  ', {tone: 'muted'}), fw ? `yenapin ${fw.version} (${Math.round(fw.size / 1024)} KiB, sha256 ${fw.sha256.slice(0, 12)}…)` : span('none yet: pin firmware fetch', {tone: 'muted'})));
+	const checked = rt.firmware.checkedAt;
+	const when = checked === undefined ? 'GitHub not asked yet' : `GitHub asked ${new Date(checked).toISOString().slice(11, 16)} UTC`;
+	blocks.push(line(span('Firmware  ', {tone: 'muted'}), fw ? `yenapin ${fw.version} (${Math.round(fw.size / 1024)} KiB, sha256 ${fw.sha256.slice(0, 12)}…)` : span('none yet', {tone: 'muted'}), span(` · ${when}; a pin gets the newest release when it asks`, {tone: 'muted'})));
 	const waiting = rt.pairings.size;
 	if (waiting > 0) blocks.push(line(span('Pairing   ', {tone: 'muted'}), `${waiting} pin${waiting === 1 ? '' : 's'} waiting: pin pair <code shown on the pin>`));
 	let pins;
@@ -82,37 +83,7 @@ async function forget(rt: Runtime, ctx: CommandContext, name: string | undefined
 	ctx.print(`✓ Forgot ${name}. It pairs again with a new code.`);
 }
 
-async function firmware(rt: Runtime, ctx: CommandContext, args: string[], fetcher?: Fetcher): Promise<void> {
-	const [sub, version] = args;
-	if (sub === undefined) {
-		const fw = await rt.firmware.current();
-		ctx.print(fw ? `yenapin ${fw.version}, ${fw.size} bytes, sha256 ${fw.sha256}, fetched ${fw.fetchedAt}` : `No firmware yet: pin firmware fetch [<version>] (releases of ${YENAPIN_REPO})`);
-		return;
-	}
-	if (sub !== 'fetch') throw commandError('usage', 'Usage: pin firmware [fetch [version]]');
-	try {
-		const fw = await rt.firmware.fetchRelease(version, fetcher);
-		rt.log.info('pin firmware fetched', {version: fw.version});
-		ctx.print(`✓ yenapin ${fw.version} (${fw.size} bytes). Pins offer the update when they connect, or now: pin update`);
-	} catch (e) {
-		throw failed(e);
-	}
-}
-
-async function update(rt: Runtime, ctx: CommandContext, name: string | undefined): Promise<void> {
-	const targets = [...livePins().values()].filter(p => name === undefined || p.name === name);
-	if (targets.length === 0) throw commandError('not-found', name ? `The pin "${clip(name, 32)}" is not online` : 'No pin is online');
-	let offered = 0;
-	for (const p of targets) {
-		const offer = await updateOffer(rt, p.fw);
-		if (!offer['ver']) continue;
-		p.send(offer);
-		offered++;
-	}
-	ctx.print(offered > 0 ? `✓ Offered the update to ${offered} pin${offered === 1 ? '' : 's'}; confirm it on the pin.` : 'Every online pin already runs this firmware (or there is none: pin firmware fetch).');
-}
-
-export function createPinCommand(rt: Runtime, fetcher?: Fetcher): Command {
+export function createPinCommand(rt: Runtime): Command {
 	return {
 		name: 'pin',
 		description: 'The pin: a round touch screen that talks with the chat and answers its questions',
@@ -134,22 +105,6 @@ export function createPinCommand(rt: Runtime, fetcher?: Fetcher): Command {
 				],
 			},
 			{name: 'forget', usage: 'pin forget <name>', description: 'Unpair a pin and drop its key', agent: 'deny', args: [{name: 'name', description: 'The pin'}]},
-			{
-				name: 'firmware',
-				usage: 'pin firmware',
-				description: 'Show the firmware yena hands out; fetch gets a release of yenapin from GitHub',
-				agent: 'safe',
-				subcommands: [
-					{
-						name: 'fetch',
-						usage: 'pin firmware fetch [version]',
-						description: 'Download a release of yenapin, check it and hand it out to the pins',
-						agent: 'confirm',
-						args: [{name: 'version', description: 'x.y.z (default the latest release)'}],
-					},
-				],
-			},
-			{name: 'update', usage: 'pin update [name]', description: 'Offer the firmware to online pins now; the pin asks before it installs', agent: 'safe', args: [{name: 'name', description: 'One pin (default every online pin)'}]},
 		],
 		run: async (args, ctx) => {
 			const [sub, ...rest] = args;
@@ -160,12 +115,8 @@ export function createPinCommand(rt: Runtime, fetcher?: Fetcher): Command {
 					return pair(rt, ctx, rest[0], rest[1]);
 				case 'forget':
 					return forget(rt, ctx, rest[0]);
-				case 'firmware':
-					return firmware(rt, ctx, rest, fetcher);
-				case 'update':
-					return update(rt, ctx, rest[0]);
 				default:
-					throw commandError('usage', `Unknown subcommand "${clip(sub, 32)}". Usage: pin status|pair|forget|firmware|update`);
+					throw commandError('usage', `Unknown subcommand "${clip(sub, 32)}". Usage: pin status|pair|forget`);
 			}
 		},
 	};

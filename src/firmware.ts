@@ -48,10 +48,47 @@ export class FirmwareStore {
 	#bytes: Buffer | undefined;
 	#loaded = false;
 	readonly #now: () => number;
+	readonly #fetcher: Fetcher;
+	#checkedAt = -Infinity;
+	#checking: Promise<Firmware | undefined> | undefined;
 
-	constructor(dataDir: string, now: () => number = Date.now) {
+	constructor(dataDir: string, now: () => number = Date.now, fetcher: Fetcher = defaultFetcher) {
 		this.#dir = path.join(dataDir, 'firmware');
 		this.#now = now;
+		this.#fetcher = fetcher;
+	}
+
+	/** When the last look at GitHub happened (epoch ms), or undefined before the first. */
+	get checkedAt(): number | undefined {
+		return Number.isFinite(this.#checkedAt) ? this.#checkedAt : undefined;
+	}
+
+	/**
+	 * The newest release of yenapin, fetched and checked when it is newer than the one kept. GitHub is asked at most
+	 * once per LIMITS.firmwareCheckMs and one look at a time, so pins asking cannot make yena download in a loop;
+	 * a failed look keeps the firmware it had.
+	 */
+	async latest(): Promise<Firmware | undefined> {
+		if (this.#checking) return this.#checking;
+		if (this.#now() - this.#checkedAt < LIMITS.firmwareCheckMs) return this.current();
+		this.#checkedAt = this.#now();
+		this.#checking = (async () => {
+			const have = await this.current();
+			const tag = await this.#latestTag(this.#fetcher);
+			const version = tag.slice(1);
+			if (have && !newer(version, have.version)) return have;
+			return this.fetchRelease(version, this.#fetcher);
+		})().finally(() => {
+			this.#checking = undefined;
+		});
+		return this.#checking;
+	}
+
+	async #latestTag(fetcher: Fetcher): Promise<string> {
+		const r = await fetcher(`${RELEASES}/latest`);
+		const m = r.url?.match(/\/releases\/tag\/(v\d+\.\d+\.\d+)$/);
+		if (!r.ok || !m) throw new Error('yenapin has no release yet');
+		return m[1] as string;
 	}
 
 	async current(): Promise<Firmware | undefined> {
@@ -111,13 +148,7 @@ export class FirmwareStore {
 	/** Downloads a release of yenapin (latest when no version): yenapin.bin checked against the release's SHA256SUMS. */
 	async fetchRelease(version: string | undefined, fetcher: Fetcher = defaultFetcher): Promise<Firmware> {
 		if (version !== undefined && !VERSION_RE.test(version)) throw new Error('A version is x.y.z');
-		let tag = version === undefined ? undefined : `v${version}`;
-		if (tag === undefined) {
-			const r = await fetcher(`${RELEASES}/latest`);
-			const m = r.url?.match(/\/releases\/tag\/(v\d+\.\d+\.\d+)$/);
-			if (!r.ok || !m) throw new Error('yenapin has no release yet (tag a version in its repository; CI builds it)');
-			tag = m[1] as string;
-		}
+		const tag = version === undefined ? await this.#latestTag(fetcher) : `v${version}`;
 		const sums = await fetcher(`${RELEASES}/download/${tag}/SHA256SUMS`);
 		if (!sums.ok) throw new Error(sums.status === 404 ? `There is no release ${tag} of yenapin` : `SHA256SUMS: HTTP ${sums.status}`);
 		const line = (await sums.bytes()).toString('utf8').split('\n').find(l => /\s\*?yenapin\.bin$/.test(l.trim()));

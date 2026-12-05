@@ -38,8 +38,12 @@ const parse = (s: string): Record<string, unknown> | undefined => {
 	}
 };
 
+/** What a pin is offered: the newest release (yena looks at GitHub itself, throttled) when it is newer than the pin's. */
 export async function updateOffer(rt: Runtime, fw: string): Promise<PinMessage> {
-	const cur = await rt.firmware.current();
+	const cur = await rt.firmware.latest().catch(err => {
+		rt.log.warn('pin firmware check failed', {err});
+		return rt.firmware.current();
+	});
 	if (!cur || !FW_RE.test(fw) || !newer(cur.version, fw)) return {t: 'update', ver: ''};
 	return {t: 'update', ver: cur.version, size: cur.size, sha: cur.sha256, url: rt.firmware.issue()};
 }

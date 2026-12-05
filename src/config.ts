@@ -22,4 +22,5 @@ export const LIMITS = {
 	detailChars: 1500,
 	firmwareBytes: 8 * 1024 * 1024,
 	firmwareTokenMs: 10 * 60_000,
+	firmwareCheckMs: 10 * 60_000,
 } as const;

@@ -67,7 +67,7 @@ function fakeWs(): FakeWs {
 
 async function runtime(): Promise<Runtime> {
 	const dir = await mkdtemp(path.join(os.tmpdir(), 'pin-'));
-	return {devices: new Devices(fakeCredentials(), dir, noopLog), pairings: new Pairings(), bridge: new ChatBridge(() => undefined, noopLog), firmware: new FirmwareStore(dir), log: noopLog};
+	return {devices: new Devices(fakeCredentials(), dir, noopLog), pairings: new Pairings(), bridge: new ChatBridge(() => undefined, noopLog), firmware: new FirmwareStore(dir, Date.now, async () => ({ok: false, status: 404, bytes: async () => Buffer.alloc(0)})), log: noopLog};
 }
 
 const runPin = async (rt: Runtime, args: string[], ctx: Parameters<ReturnType<typeof createPinCommand>['run']>[1]): Promise<void> => createPinCommand(rt).run(args, ctx);

@@ -227,3 +227,45 @@ test('emoji sequences become what the pin can draw', async () => {
 	assert.equal(pinGlyphs('🏴󠁧󠁢󠁥󠁮󠁧󠁿 🏳️‍🌈'), '🏴 🏳');
 	assert.equal(pinGlyphs('plain text → fine'), 'plain text → fine');
 });
+
+test('a pin asking gets the newest release: GitHub is asked at most once per window, one look at a time', async () => {
+	let now = 1_000_000;
+	let latestTag = 'v0.3.0';
+	const asked: string[] = [];
+	const files = new Map<string, Buffer>();
+	const publish = (v: string) => {
+		const img = image('yenapin', v);
+		files.set(`https://github.com/hyenayena/yenapin/releases/download/v${v}/SHA256SUMS`, Buffer.from(`${createHash('sha256').update(img).digest('hex')}  yenapin.bin\n`));
+		files.set(`https://github.com/hyenayena/yenapin/releases/download/v${v}/yenapin.bin`, img);
+	};
+	publish('0.3.0');
+	publish('0.4.0');
+	const fetcher = async (url: string) => {
+		asked.push(url.replace('https://github.com/hyenayena/yenapin/releases/', ''));
+		if (url.endsWith('/releases/latest')) return {ok: true, status: 200, url: `https://github.com/hyenayena/yenapin/releases/tag/${latestTag}`, bytes: async () => Buffer.alloc(0)};
+		const f = files.get(url);
+		return {ok: f !== undefined, status: f ? 200 : 404, bytes: async () => f ?? Buffer.alloc(0)};
+	};
+	const store = new FirmwareStore(await mkdtemp(path.join(os.tmpdir(), 'pinfw-')), () => now, fetcher);
+	const [a, b] = await Promise.all([store.latest(), store.latest()]);
+	assert.equal(a?.version, '0.3.0');
+	assert.equal(b?.version, '0.3.0');
+	assert.deepEqual(asked, ['latest', 'download/v0.3.0/SHA256SUMS', 'download/v0.3.0/yenapin.bin'], 'two pins at once: one look');
+
+	latestTag = 'v0.4.0';
+	asked.length = 0;
+	assert.equal((await store.latest())?.version, '0.3.0', 'within the window GitHub is not asked');
+	assert.deepEqual(asked, []);
+
+	now += 10 * 60_000;
+	assert.equal((await store.latest())?.version, '0.4.0');
+	now += 10 * 60_000;
+	asked.length = 0;
+	assert.equal((await store.latest())?.version, '0.4.0');
+	assert.deepEqual(asked, ['latest'], 'the same release is not downloaded again');
+
+	latestTag = 'v0.5.0';
+	now += 10 * 60_000;
+	await assert.rejects(store.latest(), /no release v0\.5\.0/);
+	assert.equal((await store.latest())?.version, '0.4.0', 'a failed look keeps the firmware and waits for the window');
+});

@@ -12,8 +12,7 @@ A paired pin answers questions and allows or denies tool calls as you do. `pin f
 ## Commands (`help pin`)
 - `pin status` (safe): the endpoint, the firmware yena hands out, the pins (online or offline, firmware, last seen), pins waiting to pair.
 - `pin pair <code> [name]`, `pin forget <name>` (deny; refused for an assistant).
-- `pin firmware [fetch [<version>]]` (confirm): show the firmware, or download a release of yenapin from GitHub (`yenapin.bin` checked against the release's `SHA256SUMS`, the ESP image header, the project name and the version).
-- `pin update [name]` (safe): offer the firmware to online pins now; the pin asks before it installs. Pins are also offered newer firmware when they connect and can ask from their settings.
+- Firmware updates need no command: when a paired pin connects or asks from its settings, yena looks for the newest release of yenapin on GitHub (at most once per 10 minutes, one look at a time), downloads it when it is newer than the one it keeps (`yenapin.bin` checked against the release's `SHA256SUMS`, the ESP image header, the project name and the version) and offers it; the pin asks before it installs.
 
 ## The chat
 The bridge follows the chat this process holds (chat's `currentChat()`): messages, the answer being written, tool activity, questions and permissions go to every online pin; messages and answers come back. A message sent while the chat answers waits (up to 3) until it is idle. The chat lives in yena's service (chat 0.7.37), so the pin shows the same chat as the windows. New chat on the pin, or a message when none is open, opens a fresh one there.
