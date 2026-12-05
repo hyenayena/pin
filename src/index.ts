@@ -1,0 +1,67 @@
+import type {ModulePlugin} from '../../../src/api.js';
+import {ChatBridge} from './bridge.js';
+import {createPinCommand} from './commands.js';
+import {LIMITS, PIN_PATH} from './config.js';
+import {currentChat} from './deps/chat.js';
+import {clientAddress, registerRoute, registerUpgrade} from './deps/web.js';
+import {Devices} from './devices.js';
+import {FirmwareStore} from './firmware.js';
+import {noopLog} from './log.js';
+import {Pairings} from './pairing.js';
+import {serveConnection, type Runtime} from './session.js';
+import {acceptUpgrade, checkUpgrade, refuseUpgrade, WsConnection} from './ws.js';
+import {RateGate} from './rate.js';
+
+const plugin: ModulePlugin = host => {
+	const log = (host.log ?? noopLog).child('pin');
+	const rt: Runtime = {
+		devices: new Devices(host.credentials, host.dataDir, log),
+		pairings: new Pairings(),
+		bridge: new ChatBridge(() => currentChat()?.session, log),
+		firmware: new FirmwareStore(host.dataDir),
+		log,
+	};
+	const gate = new RateGate();
+	let started = false;
+	registerUpgrade({
+		module: 'pin',
+		path: PIN_PATH,
+		handle(req, socket, head) {
+			const ip = clientAddress(req) ?? 'unknown';
+			const status = checkUpgrade(req);
+			if (status !== 0) return refuseUpgrade(socket, status);
+			if (!gate.admit(ip)) return refuseUpgrade(socket, 429);
+			if (!started) {
+				started = true;
+				rt.bridge.start();
+				setInterval(() => rt.pairings.sweep(), 30_000).unref();
+			}
+			acceptUpgrade(req, socket);
+			const ws = new WsConnection(socket, ip, head);
+			let counted = true;
+			const release = (): void => {
+				if (counted) gate.release();
+				counted = false;
+			};
+			serveConnection(ws, rt, release);
+			socket.once('close', release);
+		},
+	});
+	registerRoute({
+		module: 'pin',
+		endpoint: 'fw',
+		methods: ['GET'],
+		prefix: true,
+		public: true,
+		handle: req => {
+			const bytes = req.rest.length === 1 ? rt.firmware.download(req.rest[0]) : undefined;
+			if (!bytes) return {status: 404, body: 'Not found'};
+			log.info('pin firmware served', {bytes: bytes.length});
+			return {status: 200, type: 'application/octet-stream', body: bytes};
+		},
+	});
+	log.debug('plugin loaded', {limit: LIMITS.pins});
+	return [createPinCommand(rt)];
+};
+
+export default plugin;

@@ -1,0 +1,190 @@
+import type {Logger} from '../../../src/api.js';
+import type {ChatBridge, PinMessage} from './bridge.js';
+import {LIMITS} from './config.js';
+import type {Devices} from './devices.js';
+import {newer, type FirmwareStore} from './firmware.js';
+import type {Pairings, Pending} from './pairing.js';
+import {b64, ephemeral, hmac, newNonce, NONCE_BYTES, open, seal, sessionChannel, shared, type Channel} from './protocol.js';
+import type {WsConnection} from './ws.js';
+
+export type Runtime = {devices: Devices; pairings: Pairings; bridge: ChatBridge; firmware: FirmwareStore; log: Logger};
+
+export type LivePin = {name: string; fw: string; since: number; remote: string; send(m: PinMessage): void; close(): void};
+
+const live = new Map<string, LivePin>();
+export const livePins = (): ReadonlyMap<string, LivePin> => live;
+
+const DEV_RE = /^p[0-9a-f]{12}$/;
+const FW_RE = /^\d+\.\d+\.\d+$/;
+
+const parse = (s: string): Record<string, unknown> | undefined => {
+	try {
+		const v = JSON.parse(s) as unknown;
+		return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+	} catch {
+		return undefined;
+	}
+};
+
+export async function updateOffer(rt: Runtime, fw: string): Promise<PinMessage> {
+	const cur = await rt.firmware.current();
+	if (!cur || !FW_RE.test(fw) || !newer(cur.version, fw)) return {t: 'update', ver: ''};
+	return {t: 'update', ver: cur.version, size: cur.size, sha: cur.sha256, url: rt.firmware.issue()};
+}
+
+/** One /pin connection: pairing or the hello handshake in text frames, then sealed binary frames only. */
+export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: () => void = () => undefined): void {
+	const log = rt.log;
+	let state: 'start' | 'pairing' | 'auth' | 'online' | 'done' = 'start';
+	let pending: Pending | undefined;
+	let ch: Channel | undefined;
+	let pin: LivePin | undefined;
+	let detach: (() => void) | undefined;
+	let busy: Promise<void> = Promise.resolve();
+
+	const fail = (code: string, why?: string): void => {
+		if (state === 'done') return;
+		log.info('pin refused', {code, why});
+		ws.sendText(JSON.stringify({t: 'error', code}));
+		state = 'done';
+		ws.close(1008);
+	};
+	let timer: NodeJS.Timeout | undefined = setTimeout(() => {
+		if (state !== 'online' && state !== 'pairing') fail('timeout');
+	}, LIMITS.handshakeMs);
+	timer.unref();
+
+	const sendSealed = (m: PinMessage): void => {
+		if (!ch || ws.closed) return;
+		ws.sendBinary(seal(ch, Buffer.from(JSON.stringify(m), 'utf8')));
+	};
+
+	const startPairing = (msg: Record<string, unknown>): void => {
+		const ed = b64(msg['e'], 32);
+		if (typeof msg['id'] !== 'string' || !/^[0-9a-f]{16}$/.test(msg['id']) || !ed) return fail('invalid');
+		const eph = ephemeral();
+		pending = {
+			id: msg['id'],
+			ed,
+			eph,
+			at: Date.now(),
+			finish: async (dev, keys) => {
+				ws.sendText(JSON.stringify({t: 'paired', dev, m: hmac(keys.ky, `yena:${dev}`).toString('base64')}));
+				pending = undefined;
+				state = 'start';
+				if (timer) clearTimeout(timer);
+				timer = setTimeout(() => state !== 'online' && fail('timeout'), LIMITS.handshakeMs);
+				timer.unref();
+			},
+			fail: code => fail(code),
+		};
+		if (!rt.pairings.add(pending)) {
+			pending = undefined;
+			return fail('busy');
+		}
+		state = 'pairing';
+		log.info('pin waits for pairing');
+		ws.sendText(JSON.stringify({t: 'pair-wait', e: eph.pub.toString('base64')}));
+	};
+
+	const hello = async (msg: Record<string, unknown>): Promise<void> => {
+		const dev = msg['dev'];
+		const ed = b64(msg['e'], 32);
+		const nd = b64(msg['n'], NONCE_BYTES);
+		if (typeof dev !== 'string' || !DEV_RE.test(dev) || !ed || !nd) return fail('invalid');
+		const found = await rt.devices.byDevice(dev).catch(err => {
+			log.warn('pin keys unavailable', {err});
+			return undefined;
+		});
+		if (state !== 'start') return;
+		if (!found) return fail('unknown-device');
+		const eph = ephemeral();
+		const ny = newNonce();
+		try {
+			ch = sessionChannel(shared(eph, ed), found.key, dev, ed, eph.pub, nd, ny);
+		} catch {
+			return fail('invalid');
+		}
+		pin = {name: found.name, fw: '', since: Date.now(), remote: ws.remote, send: sendSealed, close: () => ws.close(1000)};
+		state = 'auth';
+		ws.sendText(JSON.stringify({t: 'hello', e: eph.pub.toString('base64'), n: ny.toString('base64')}));
+	};
+
+	const authenticate = async (msg: Record<string, unknown>): Promise<void> => {
+		if (msg['t'] !== 'auth' || !pin) return fail('invalid');
+		const fw = typeof msg['fw'] === 'string' && FW_RE.test(msg['fw']) ? msg['fw'] : '';
+		pin.fw = fw;
+		state = 'online';
+		if (timer) clearTimeout(timer);
+		timer = undefined;
+		onAuthenticated();
+		live.get(pin.name)?.close();
+		live.set(pin.name, pin);
+		log.info('pin online', {pin: pin.name, fw});
+		void rt.devices.touch(pin.name, fw);
+		sendSealed({t: 'ready', name: pin.name});
+		detach = rt.bridge.attach(sendSealed);
+		const offer = await updateOffer(rt, fw);
+		if (offer['ver']) sendSealed(offer);
+	};
+
+	const onlineMessage = async (msg: Record<string, unknown>): Promise<void> => {
+		if (!pin) return;
+		if (msg['t'] === 'update?') {
+			sendSealed(await updateOffer(rt, pin.fw));
+			return;
+		}
+		if (msg['t'] === 'forget') {
+			log.info('pin forgot its pairing', {pin: pin.name});
+			await rt.devices.remove(pin.name).catch(err => log.warn('pin not removed', {err}));
+			ws.close(1000);
+			return;
+		}
+		for (const reply of await rt.bridge.handle(msg)) sendSealed(reply);
+	};
+
+	const serial = (fn: () => Promise<void>): void => {
+		busy = busy.then(fn).catch(err => {
+			log.warn('pin message failed', {err});
+		});
+	};
+
+	ws.listen({
+		onText(s) {
+			const msg = s.length <= 2048 ? parse(s) : undefined;
+			if (!msg) return fail('invalid');
+			if (state === 'start' && msg['t'] === 'pair' && msg['v'] === 1) return startPairing(msg);
+			if (state === 'start' && msg['t'] === 'hello' && msg['v'] === 1) return serial(() => hello(msg));
+			if (state === 'pairing' && msg['t'] === 'pair-proof' && pending && !pending.proof) {
+				const m = b64(msg['m'], 32);
+				if (!m) return fail('invalid');
+				pending.proof = m;
+				return;
+			}
+			fail('invalid');
+		},
+		onBinary(b) {
+			if ((state !== 'auth' && state !== 'online') || !ch) return fail('invalid');
+			const plain = open(ch, b);
+			if (!plain) {
+				log.warn('pin frame does not authenticate', {pin: pin?.name});
+				state = 'done';
+				return ws.close(1008);
+			}
+			const msg = parse(plain.toString('utf8'));
+			if (!msg || typeof msg['t'] !== 'string') return;
+			if (state === 'auth') return serial(() => authenticate(msg));
+			serial(() => onlineMessage(msg));
+		},
+		onClose() {
+			state = 'done';
+			if (timer) clearTimeout(timer);
+			if (pending) rt.pairings.remove(pending);
+			detach?.();
+			if (pin && live.get(pin.name)?.send === pin.send) {
+				live.delete(pin.name);
+				log.info('pin offline', {pin: pin.name});
+			}
+		},
+	});
+}

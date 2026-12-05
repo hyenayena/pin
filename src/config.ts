@@ -1,0 +1,25 @@
+export const PIN_PATH = '/pin';
+export const PIN_KIND = 'pin';
+export const ACCOUNT_PREFIX = 'pin-';
+export const NAME_RE = /^[a-z][a-z0-9-]{0,23}$/;
+
+export const LIMITS = {
+	pingMs: 20_000,
+	silenceMs: 70_000,
+	sendQueueBytes: 1 << 20,
+	frameBytes: 65_536,
+	handshakeMs: 20_000,
+	pairingTtlMs: 10 * 60_000,
+	pendingPairings: 4,
+	unauthenticated: 16,
+	upgradesPerMinute: 30,
+	pins: 8,
+	history: 30,
+	textChars: 6000,
+	sendChars: 4000,
+	deltaMs: 300,
+	deltaChars: 700,
+	detailChars: 1500,
+	firmwareBytes: 8 * 1024 * 1024,
+	firmwareTokenMs: 10 * 60_000,
+} as const;
