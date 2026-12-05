@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, readdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readdir, readFile, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
@@ -49,4 +49,17 @@ test('save writes a normalized file and skips broken ones on read', async () => 
 	assert.deepEqual(broken.sort(), ['oops.json', 'other.json']);
 	assert.ok(!(await readdir(path.join(dir, 'emotions'))).some(f => f.endsWith('.tmp')));
 	await assert.rejects(store.remove('../devices'), EmotionError);
+});
+
+test('an example nobody edited is brought up to date, an edited one stays', async () => {
+	const dir = await tmp();
+	await mkdir(path.join(dir, 'emotions'));
+	const old = (n: string): Promise<string> => readFile(path.join(import.meta.dirname, 'fixtures', `${n}-0.4.0.json`), 'utf8');
+	await writeFile(path.join(dir, 'emotions', 'calm.json'), await old('calm'));
+	await writeFile(path.join(dir, 'emotions', 'sad.json'), (await old('sad')).replace('"loop": 5', '"loop": 7'));
+	const {emotions} = await new Emotions(dir).list();
+	assert.equal(emotions.find(e => e.name === 'calm')?.keys[0]?.r, 0.82);
+	assert.equal(emotions.find(e => e.name === 'sad')?.loop, 7);
+	assert.equal(emotions.find(e => e.name === 'sad')?.keys[0]?.r, 0.5);
+	assert.equal(emotions.some(e => e.name === 'angry'), false, 'a deleted example does not come back');
 });

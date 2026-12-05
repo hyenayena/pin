@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {mkdir, readdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -68,6 +69,14 @@ export function readEmotion(raw: unknown): Emotion {
 
 const BUNDLED = fileURLToPath(new URL('../emotions/', import.meta.url));
 
+/** SHA-256 of examples as earlier versions wrote them: such a file was never edited, so the newer example replaces it. */
+const OLD_EXAMPLES = new Set([
+	'4edac86a3aefb2d79df07e1660e4437b8784668957ba32027495e746c13b92f9',
+	'925ee89edeb1691999f864c3928477c3e5b09026ab76c1253abb72525b39df4d',
+	'1dce18a8513cfc5bf64288877e0e6ad556603884f38e11c09c4192940f047452',
+]);
+const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
+
 export class Emotions {
 	readonly #dir: string;
 	readonly #bundled: string;
@@ -78,17 +87,23 @@ export class Emotions {
 		this.#bundled = bundled;
 	}
 
-	/** The folder is created with the examples the first time; after that it is the user's. */
+	/** The folder is created with the examples the first time; after that it is the user's (an example nobody edited is
+	 * brought up to date). */
 	#init(): Promise<void> {
 		this.#ready ??= (async () => {
-			try {
-				await readdir(this.#dir);
-				return;
-			} catch {}
-			await mkdir(this.#dir, {recursive: true, mode: 0o700});
+			const fresh = await readdir(this.#dir).then(
+				() => false,
+				() => true,
+			);
+			if (fresh) await mkdir(this.#dir, {recursive: true, mode: 0o700});
 			for (const f of await readdir(this.#bundled).catch(() => [] as string[])) {
 				if (!f.endsWith('.json')) continue;
-				await writeFile(path.join(this.#dir, f), await readFile(path.join(this.#bundled, f)), {mode: 0o600});
+				const target = path.join(this.#dir, f);
+				if (!fresh) {
+					const now = await readFile(target).catch(() => undefined);
+					if (!now || !OLD_EXAMPLES.has(sha256(now))) continue;
+				}
+				await writeFile(target, await readFile(path.join(this.#bundled, f)), {mode: 0o600});
 			}
 		})();
 		return this.#ready;
