@@ -19,9 +19,9 @@ The bridge follows the chat this process holds (chat's `currentChat()`): message
 
 ## Eyes and emotions
 The pin draws two eyes above everything it shows. An emotion is a loop of key poses (openness, size, roundness, brow
-tilt, upper and lower lids, gaze, shine, spacing) and a color; the pin glides between the poses and between emotions on
+tilt, upper and lower lids, gaze, pupil size, shine, spacing) and the color of the eyes (pupils are black); the pin glides between the poses and between emotions on
 critically damped springs, and adds blinks, small glances and breathing on its own.
-- Files: `<data>/emotions/<name>.json` (`.yena/pin/emotions/`), seeded with `calm`, `angry` and `sad` the first time;
+- Files: `<data>/emotions/<name>.json` (`.yena/pin/emotions/`), seeded with `calm`, `angry`, `sad` and `sleepy` the first time (an example nobody edited is updated with the module);
   edit them by hand or on the page **`/pin/eyes`** (signed-in): live preview drawn the same way as on the pin, a
   timeline of key poses, sliders, Save (online pins get it at once) and Play on pin.
 - A pin gets every emotion when it comes online; the one picked on the pin (Settings → Emotions) stays its choice.

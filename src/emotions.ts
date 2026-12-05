@@ -11,16 +11,17 @@ import {fileURLToPath} from 'node:url';
 
 export const POSE = {
 	open: [0, 1, 1],
-	w: [24, 130, 72],
-	h: [24, 150, 84],
-	r: [0, 1, 0.45],
+	w: [24, 150, 92],
+	h: [24, 160, 104],
+	r: [0, 1, 0.9],
 	tilt: [-40, 40, 0],
 	top: [0, 0.9, 0],
 	bottom: [0, 0.9, 0],
 	gx: [-1, 1, 0],
 	gy: [-1, 1, 0],
-	shine: [0, 1, 0.7],
-	gap: [70, 220, 128],
+	shine: [0, 1, 0.8],
+	gap: [70, 240, 150],
+	pupil: [0, 0.9, 0.5],
 } as const satisfies Record<string, readonly [number, number, number]>;
 
 export type PoseField = keyof typeof POSE;
@@ -44,7 +45,7 @@ export function readEmotion(raw: unknown): Emotion {
 	const o = raw as Record<string, unknown>;
 	const name = o['name'];
 	if (typeof name !== 'string' || !EMOTION_NAME.test(name)) throw new EmotionError('The name is a lowercase letter, then letters, digits or "-", at most 24 characters');
-	const color = typeof o['color'] === 'string' ? o['color'].toLowerCase() : '#8ce6ff';
+	const color = typeof o['color'] === 'string' ? o['color'].toLowerCase() : '#ffffff';
 	if (!COLOR.test(color)) throw new EmotionError('The color is #rrggbb');
 	const loop = n(o['loop'], 0.2, 60, 4);
 	const blink = Array.isArray(o['blink']) ? o['blink'] : [];
@@ -74,6 +75,9 @@ const OLD_EXAMPLES = new Set([
 	'4edac86a3aefb2d79df07e1660e4437b8784668957ba32027495e746c13b92f9',
 	'925ee89edeb1691999f864c3928477c3e5b09026ab76c1253abb72525b39df4d',
 	'1dce18a8513cfc5bf64288877e0e6ad556603884f38e11c09c4192940f047452',
+	'87aacb207c28018841e7aed9491a9609a9ccff7a56c8819ce0eccd5b0d800768',
+	'ecceb093c9e4d6521b1d23034e096ecac6977e11d64bf606a464b4aacbfbb382',
+	'd9bdcd62b85b45871058bdfe3f0f9ea3988431c3a26f808ff67acd0419d2e123',
 ]);
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 

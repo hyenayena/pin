@@ -4,22 +4,23 @@
 
 const POSE = {
 	open: [0, 1, 1, 0.01],
-	w: [24, 130, 72, 1],
-	h: [24, 150, 84, 1],
-	r: [0, 1, 0.45, 0.01],
+	w: [24, 150, 92, 1],
+	h: [24, 160, 104, 1],
+	r: [0, 1, 0.9, 0.01],
 	tilt: [-40, 40, 0, 1],
 	top: [0, 0.9, 0, 0.01],
 	bottom: [0, 0.9, 0, 0.01],
 	gx: [-1, 1, 0, 0.01],
 	gy: [-1, 1, 0, 0.01],
-	shine: [0, 1, 0.7, 0.01],
-	gap: [70, 220, 128, 1],
+	shine: [0, 1, 0.8, 0.01],
+	gap: [70, 240, 150, 1],
+	pupil: [0, 0.9, 0.5, 0.01],
 };
-const LABELS = {open: 'Open', w: 'Width', h: 'Height', r: 'Round', tilt: 'Brow', top: 'Upper lid', bottom: 'Lower lid', gx: 'Look ←→', gy: 'Look ↑↓', shine: 'Shine', gap: 'Spacing'};
+const LABELS = {open: 'Open', w: 'Width', h: 'Height', r: 'Round', tilt: 'Brow', top: 'Upper lid', bottom: 'Lower lid', gx: 'Look ←→', gy: 'Look ↑↓', shine: 'Shine', gap: 'Spacing', pupil: 'Pupil'};
 const FIELDS = Object.keys(POSE);
 const COLOR_FIELDS = ['cr', 'cg', 'cb'];
-const GAZE_X = 44;
-const GAZE_Y = 30;
+const GAZE_X = 12;
+const GAZE_Y = 8;
 const SIZE = 466;
 const LAYOUT = {cy: 98, s: 0.92};
 
@@ -173,21 +174,40 @@ class Eyes {
 		const y2 = Math.ceil(ey + h / 2);
 		const bw = x2 - x1;
 		const bh = y2 - y1;
-		c.fillStyle = `rgb(${Math.round(v.cr * 255)},${Math.round(v.cg * 255)},${Math.round(v.cb * 255)})`;
+		const color = `rgb(${Math.round(v.cr * 255)},${Math.round(v.cg * 255)},${Math.round(v.cb * 255)})`;
+		c.fillStyle = color;
 		c.beginPath();
 		c.roundRect(x1, y1, bw, bh, (v.r * Math.min(w, h)) / 2);
 		c.fill();
-		if (v.shine > 0.02 && h > 18) {
-			const d = w * 0.2;
-			c.fillStyle = `rgba(255,255,255,${(v.shine * 200) / 255})`;
-			c.beginPath();
-			c.arc(ex - side * w * 0.2, ey - h * 0.22, d / 2, 0, 2 * Math.PI);
-			c.fill();
-		}
 		c.save();
 		c.beginPath();
 		c.rect(x1, y1, bw + 1, bh + 1);
 		c.clip();
+		const pd = v.pupil * w;
+		if (pd > 2) {
+			const fullH = v.h * s * v.open;
+			let gx = v.gx;
+			let gy = v.gy;
+			const len = Math.hypot(gx, gy);
+			if (len > 1) {
+				gx /= len;
+				gy /= len;
+			}
+			const px = ex + gx * Math.max(0, w - pd) * 0.42;
+			const py = ey + gy * Math.max(0, fullH - pd) * 0.42;
+			c.fillStyle = '#000';
+			c.beginPath();
+			c.arc(px, py, pd / 2, 0, 2 * Math.PI);
+			c.fill();
+			if (v.shine > 0.02 && pd > 8) {
+				c.globalAlpha = Math.min(1, v.shine * 1.6);
+				c.fillStyle = color;
+				c.beginPath();
+				c.arc(px + pd * 0.18, py - pd * 0.2, (pd * 0.34) / 2, 0, 2 * Math.PI);
+				c.fill();
+				c.globalAlpha = 1;
+			}
+		}
 		c.fillStyle = '#000';
 		const top = y1 + v.top * h;
 		const slope = Math.tan((v.tilt * Math.PI) / 180) * -side;
@@ -437,7 +457,7 @@ function freeName(base) {
 
 $('new').onclick = () => {
 	if (dirty() && !confirm('Discard the unsaved changes?')) return;
-	state.current = {v: 1, name: freeName('new'), color: '#8ce6ff', loop: 4, blink: [3, 6], wander: 0.3, keys: [neutralKey(0)]};
+	state.current = {v: 1, name: freeName('new'), color: '#ffffff', loop: 4, blink: [3, 6], wander: 0.3, keys: [neutralKey(0)]};
 	state.saved = '';
 	state.saved_name = null;
 	state.key = 0;

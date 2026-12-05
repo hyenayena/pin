@@ -1,6 +1,6 @@
 {
 	"name": "pin",
-	"version": "0.4.1",
+	"version": "0.5.0",
 	"category": "connector",
 	"description": "The pin: a round touch screen on your desk (ESP32-S3) that talks with the chat, answers its questions and permissions, and updates itself from yena",
 	"runtime": "node",

@@ -11,11 +11,11 @@ test('the bundled examples read and seed an empty folder once', async () => {
 	const dir = await tmp();
 	const store = new Emotions(dir);
 	const {emotions, broken} = await store.list();
-	assert.deepEqual(emotions.map(e => e.name).sort(), ['angry', 'calm', 'sad']);
+	assert.deepEqual(emotions.map(e => e.name).sort(), ['angry', 'calm', 'sad', 'sleepy']);
 	assert.deepEqual(broken, []);
 	await store.remove('sad');
 	const again = await new Emotions(dir).list();
-	assert.deepEqual(again.emotions.map(e => e.name).sort(), ['angry', 'calm'], 'a deleted example does not come back');
+	assert.deepEqual(again.emotions.map(e => e.name).sort(), ['angry', 'calm', 'sleepy'], 'a deleted example does not come back');
 });
 
 test('an emotion is checked and clamped', () => {
@@ -31,7 +31,7 @@ test('an emotion is checked and clamped', () => {
 	assert.equal(e.keys[0]?.tilt, -40);
 	assert.equal(e.keys[0]?.gx, 0);
 	assert.deepEqual(e.blink, [5, 5]);
-	assert.equal(e.color, '#8ce6ff');
+	assert.equal(e.color, '#ffffff');
 });
 
 test('save writes a normalized file and skips broken ones on read', async () => {
@@ -58,7 +58,8 @@ test('an example nobody edited is brought up to date, an edited one stays', asyn
 	await writeFile(path.join(dir, 'emotions', 'calm.json'), await old('calm'));
 	await writeFile(path.join(dir, 'emotions', 'sad.json'), (await old('sad')).replace('"loop": 5', '"loop": 7'));
 	const {emotions} = await new Emotions(dir).list();
-	assert.equal(emotions.find(e => e.name === 'calm')?.keys[0]?.r, 0.82);
+	assert.equal(emotions.find(e => e.name === 'calm')?.keys[0]?.pupil, 0.5);
+	assert.equal(emotions.find(e => e.name === 'calm')?.keys[0]?.w, 92);
 	assert.equal(emotions.find(e => e.name === 'sad')?.loop, 7);
 	assert.equal(emotions.find(e => e.name === 'sad')?.keys[0]?.r, 0.5);
 	assert.equal(emotions.some(e => e.name === 'angry'), false, 'a deleted example does not come back');
