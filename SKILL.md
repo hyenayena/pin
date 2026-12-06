@@ -99,6 +99,8 @@ page draws exactly what the pin draws, so ask them to look there when you cannot
 - The pupil is black on a black screen: when lids leave only a thin band, a big pupil cuts it into pieces. Keep
   `top` + `bottom` well under 1 and pupils smaller in squints; a pupil under a lid is hidden (high `gy` with `top`
   hides it).
+- With a lower lid (`bottom`), keep the pupil well above it in every key (`gy` toward -0.85, smaller `pupil`,
+  `bottom` 0.3–0.4) and keep `wander` low: a glance or a spring overshoot must not push the pupil into the lid.
 - No blush, no shapes other than these fields. Do not copy another emotion under a new name: each one is distinct.
 
 ## Checks
