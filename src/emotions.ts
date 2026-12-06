@@ -33,6 +33,19 @@ export const POSE = {
 	ko: [0, 1, 0],
 	tear: [0, 1, 0],
 	shake: [0, 12, 0],
+	/* shape and head: each eye turned (roll, degrees, mirrored), egg-shaped (taper, + narrower at the top), pupils
+	 * taller or flatter (ph, height over width), one upper lid lower than the other (lidasym), cross-eyed (cross, -
+	 * wall-eyed), the head turned (yaw: the far eye smaller) or tilted (hroll, degrees), red veins, water on the lower
+	 * lid (wet) */
+	roll: [-40, 40, 0],
+	taper: [-0.6, 0.6, 0],
+	ph: [0.3, 2, 1],
+	lidasym: [-1, 1, 0],
+	cross: [-1, 1, 0],
+	yaw: [-1, 1, 0],
+	hroll: [-30, 30, 0],
+	veins: [0, 1, 0],
+	wet: [0, 1, 0],
 } as const satisfies Record<string, readonly [number, number, number]>;
 
 export type PoseField = keyof typeof POSE;
@@ -40,10 +53,26 @@ export type Key = {t: number; ease: 'smooth' | 'linear'} & Record<PoseField, num
 export type Anim = {loop: number; keys: Key[]};
 /** The first animation is loop/keys (what older firmware reads); `more` holds up to two others. The pin plays them in a
  * random order, one loop at a time. */
-export type Emotion = {v: 1; name: string; color: string; loop: number; blink: [number, number]; wander: number; bounce: number; keys: Key[]; more: Anim[]};
+export type Emotion = {
+	v: 1;
+	name: string;
+	/** the whites' colour */
+	color: string;
+	/** a few characters above the eyes ("?", "zZ"), with their colour; none when empty */
+	mark: string;
+	markcolor: string;
+	loop: number;
+	blink: [number, number];
+	wander: number;
+	bounce: number;
+	keys: Key[];
+	more: Anim[];
+};
 
 export const EMOTION_NAME = /^[a-z][a-z0-9-]{0,23}$/;
-export const EMOTION_LIMITS = {emotions: 16, keys: 12, anims: 3, fileBytes: 64 * 1024} as const;
+export const EMOTION_LIMITS = {emotions: 64, keys: 12, anims: 3, mark: 8, fileBytes: 64 * 1024} as const;
+/** What the pin's font can show above the eyes. */
+const MARK = /^[\x21-\x7e]*$/;
 const COLOR = /^#[0-9a-f]{6}$/;
 
 export class EmotionError extends Error {}
@@ -72,7 +101,32 @@ export function readEmotion(raw: unknown): Emotion {
 		if (typeof a !== 'object' || a === null || Array.isArray(a)) throw new EmotionError(`Animation ${i + 2} is not an object`);
 		return readAnim(a as Record<string, unknown>, i + 2);
 	});
-	return {v: 1, name, color, loop: first.loop, blink: [bmin, bmax], wander: n(o['wander'], 0, 1, 0.3), bounce: n(o['bounce'], 0, 1, 0), keys: first.keys, more};
+	const mark = typeof o['mark'] === 'string' ? o['mark'] : '';
+	if (mark.length > EMOTION_LIMITS.mark || !MARK.test(mark)) throw new EmotionError(`The mark is at most ${EMOTION_LIMITS.mark} printable ASCII characters, no spaces`);
+	const markcolor = typeof o['markcolor'] === 'string' ? o['markcolor'].toLowerCase() : '#ffffff';
+	if (!COLOR.test(markcolor)) throw new EmotionError('The mark color is #rrggbb');
+	return {v: 1, name, color, mark, markcolor, loop: first.loop, blink: [bmin, bmax], wander: n(o['wander'], 0, 1, 0.3), bounce: n(o['bounce'], 0, 1, 0), keys: first.keys, more};
+}
+
+/** The emotion as written to a file or sent to the pin: a key leaves out what equals the neutral pose (the reader
+ * fills it in again), an empty mark is left out. */
+export function compactEmotion(e: Emotion): Record<string, unknown> {
+	const anim = (keys: Key[]) =>
+		keys.map(k => {
+			const o: Record<string, unknown> = {t: k.t};
+			if (k.ease !== 'smooth') o['ease'] = k.ease;
+			for (const [f, [, , def]] of Object.entries(POSE) as [PoseField, readonly [number, number, number]][]) if (k[f] !== def) o[f] = k[f];
+			return o;
+		});
+	const out: Record<string, unknown> = {v: 1, name: e.name, color: e.color, blink: e.blink, wander: e.wander, bounce: e.bounce};
+	if (e.mark) {
+		out['mark'] = e.mark;
+		out['markcolor'] = e.markcolor;
+	}
+	out['loop'] = e.loop;
+	out['keys'] = anim(e.keys);
+	out['more'] = e.more.map(a => ({loop: a.loop, keys: anim(a.keys)}));
+	return out;
 }
 
 function readAnim(o: Record<string, unknown>, no: number): Anim {
@@ -136,6 +190,7 @@ const OLD_EXAMPLES = new Set([
 	'70ff0116ae44cf0422623e6e279ebb19b0883a349f4b9e437551fd3f03bb7b20',
 	'0a464f0e37724ff3ac6443cebe618716d86770867fe88e16f473bfc87630331c',
 	'7936f9577bdfc0bc32d1445dc3bed17dd97233e251d1174e6bdfedfee79161a1',
+	'5e2ed026fd9c65639880421bbe588fa061867b249230b9f8d9804fb067bd6a3a',
 ]);
 /** Examples already offered once, so one the user deleted does not come back. A folder from before this list had
  * these four. */
@@ -156,6 +211,11 @@ export class Emotions {
 	constructor(dataDir: string, bundled: string = BUNDLED) {
 		this.#dir = path.join(dataDir, 'emotions');
 		this.#bundled = bundled;
+	}
+
+	/** Where the files are. */
+	get dir(): string {
+		return this.#dir;
 	}
 
 	/** The folder is the user's; each example is added once (a new one arrives with an update, one the user deleted
@@ -223,7 +283,7 @@ export class Emotions {
 		if (!emotions.some(x => x.name === e.name) && emotions.length >= EMOTION_LIMITS.emotions) throw new EmotionError(`At most ${EMOTION_LIMITS.emotions} emotions`);
 		const file = path.join(this.#dir, `${e.name}.json`);
 		const tmp = `${file}.${process.pid}.tmp`;
-		await writeFile(tmp, `${JSON.stringify(e, null, '\t')}\n`, {mode: 0o600});
+		await writeFile(tmp, `${JSON.stringify(compactEmotion(e), null, '\t')}\n`, {mode: 0o600});
 		await rename(tmp, file);
 		return e;
 	}

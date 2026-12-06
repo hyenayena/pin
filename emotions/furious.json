@@ -1,0 +1,30 @@
+{
+	"v": 1,
+	"name": "furious",
+	"color": "#ffd8cc",
+	"blink": [5, 9],
+	"wander": 0.1,
+	"bounce": 0.6,
+	"loop": 1.4,
+	"keys": [
+		{"t": 0, "w": 112, "h": 110, "r": 1, "tilt": 34, "top": 0.36, "shine": 0.9, "gap": 156, "pupil": 0.16, "shake": 2.5, "roll": 11, "taper": 0.35, "ph": 2},
+		{"t": 0.4, "w": 118, "h": 110, "r": 1, "tilt": 34, "top": 0.42, "shine": 0.9, "gap": 156, "pupil": 0.16, "shake": 5, "roll": 11, "taper": 0.35, "ph": 2},
+		{"t": 1, "w": 118, "h": 110, "r": 1, "tilt": 34, "top": 0.42, "shine": 0.9, "gap": 156, "pupil": 0.16, "shake": 5, "roll": 11, "taper": 0.35, "ph": 2},
+		{"t": 1.4, "w": 112, "h": 110, "r": 1, "tilt": 34, "top": 0.36, "shine": 0.9, "gap": 156, "pupil": 0.16, "shake": 2.5, "roll": 11, "taper": 0.35, "ph": 2}
+	],
+	"more": [
+		{"loop": 2.4, "keys": [
+			{"t": 0, "w": 112, "h": 110, "r": 1, "tilt": 34, "top": 0.36, "shine": 0.9, "gap": 156, "pupil": 0.16, "shake": 2.5, "roll": 11, "taper": 0.35, "ph": 2},
+			{"t": 0.3, "w": 128, "h": 118, "r": 1, "tilt": 40, "top": 0.36, "shine": 0.9, "gap": 156, "pupil": 0.16, "y": 10, "shake": 2.5, "roll": 11, "taper": 0.35, "ph": 2},
+			{"t": 1.6, "w": 128, "h": 118, "r": 1, "tilt": 40, "top": 0.36, "shine": 0.9, "gap": 156, "pupil": 0.16, "y": 10, "shake": 2.5, "roll": 11, "taper": 0.35, "ph": 2},
+			{"t": 2, "w": 112, "h": 110, "r": 1, "tilt": 34, "top": 0.36, "shine": 0.9, "gap": 156, "pupil": 0.16, "shake": 2.5, "roll": 11, "taper": 0.35, "ph": 2}
+		]},
+		{"loop": 1, "keys": [
+			{"t": 0, "w": 112, "h": 110, "r": 1, "tilt": 34, "top": 0.36, "shine": 0.9, "gap": 156, "pupil": 0.16, "shake": 2.5, "roll": 11, "taper": 0.35, "ph": 2},
+			{"t": 0.15, "w": 112, "h": 100, "r": 1, "tilt": 34, "top": 0.36, "shine": 0.9, "gap": 156, "pupil": 0.16, "y": 6, "shake": 2.5, "roll": 11, "taper": 0.35, "ph": 2},
+			{"t": 0.3, "w": 112, "h": 110, "r": 1, "tilt": 34, "top": 0.36, "shine": 0.9, "gap": 156, "pupil": 0.16, "shake": 2.5, "roll": 11, "taper": 0.35, "ph": 2},
+			{"t": 0.45, "w": 112, "h": 100, "r": 1, "tilt": 34, "top": 0.36, "shine": 0.9, "gap": 156, "pupil": 0.16, "y": 6, "shake": 2.5, "roll": 11, "taper": 0.35, "ph": 2},
+			{"t": 0.6, "w": 112, "h": 110, "r": 1, "tilt": 34, "top": 0.36, "shine": 0.9, "gap": 156, "pupil": 0.16, "shake": 2.5, "roll": 11, "taper": 0.35, "ph": 2}
+		]}
+	]
+}

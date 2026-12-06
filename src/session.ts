@@ -2,7 +2,7 @@ import type {Logger} from '../../../src/api.js';
 import type {ChatBridge, PinMessage} from './bridge.js';
 import {LIMITS} from './config.js';
 import type {Devices} from './devices.js';
-import type {Emotions} from './emotions.js';
+import {compactEmotion, type Emotions} from './emotions.js';
 import {pinGlyphs} from './glyphs.js';
 import {newer, type FirmwareStore} from './firmware.js';
 import type {Pairings, Pending} from './pairing.js';
@@ -27,11 +27,22 @@ export type LivePin = {name: string; fw: string; since: number; remote: string; 
 const live = new Map<string, LivePin>();
 export const livePins = (): ReadonlyMap<string, LivePin> => live;
 
+/** Sends the emotions again to every online pin (after a save, a delete or a hand edit); how many got them. */
+export async function sendEmotions(rt: Runtime): Promise<number> {
+	const msgs = await emotionMessages(rt);
+	let n = 0;
+	for (const p of livePins().values()) {
+		for (const m of msgs) p.send(m);
+		n++;
+	}
+	return n;
+}
+
 /** The pin's emotions: each one, then the names (the pin drops the ones Yena no longer has). */
 export async function emotionMessages(rt: Runtime): Promise<PinMessage[]> {
 	if (!rt.emotions) return [];
 	const {emotions} = await rt.emotions.list();
-	return [...emotions.map(e => ({t: 'emotion', e}) as PinMessage), {t: 'emotions', names: emotions.map(e => e.name)}];
+	return [...emotions.map(e => ({t: 'emotion', e: compactEmotion(e)}) as PinMessage), {t: 'emotions', names: emotions.map(e => e.name)}];
 }
 
 const DEV_RE = /^p[0-9a-f]{12}$/;

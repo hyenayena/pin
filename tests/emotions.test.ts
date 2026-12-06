@@ -3,7 +3,7 @@ import {mkdir, mkdtemp, readdir, readFile, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {EmotionError, Emotions, readEmotion} from '../src/emotions.js';
+import {compactEmotion, EMOTION_LIMITS, EmotionError, Emotions, readEmotion} from '../src/emotions.js';
 
 const tmp = (): Promise<string> => mkdtemp(path.join(os.tmpdir(), 'pin-emotions-'));
 
@@ -13,7 +13,9 @@ test('the bundled examples read and seed an empty folder once', async () => {
 	const {emotions, broken} = await store.list();
 	const names = emotions.map(e => e.name).sort();
 	assert.ok(['angry', 'calm', 'happy', 'love', 'sad', 'sleepy', 'starstruck', 'wink'].every(n => names.includes(n)), names.join());
-	assert.ok(names.length <= 16);
+	assert.ok(names.length <= EMOTION_LIMITS.emotions);
+	assert.equal(names.includes('dizzy'), false);
+	assert.ok(['puzzled', 'rage', 'yes', 'no', 'asleep'].every(n => names.includes(n)), names.join());
 	assert.ok(emotions.every(e => e.more.length === 2), 'every example has three animations');
 	assert.deepEqual(broken, []);
 	await store.remove('sad');
@@ -38,6 +40,17 @@ test('an emotion is checked and clamped', () => {
 	assert.deepEqual(e.more, []);
 	assert.throws(() => readEmotion({name: 'ok', keys: [{}], more: [{keys: [{}]}, {keys: [{}]}, {keys: [{}]}]}), EmotionError);
 	assert.throws(() => readEmotion({name: 'ok', keys: [{}], more: [{keys: []}]}), EmotionError);
+	assert.throws(() => readEmotion({name: 'ok', mark: 'a b', keys: [{}]}), EmotionError);
+	assert.throws(() => readEmotion({name: 'ok', mark: '123456789', keys: [{}]}), EmotionError);
+	assert.throws(() => readEmotion({name: 'ok', mark: '?', markcolor: 'red', keys: [{}]}), EmotionError);
+	const s = readEmotion({name: 'ok', mark: '?', keys: [{roll: 99, ph: 0, hroll: -50}]});
+	assert.equal(s.mark, '?');
+	assert.equal(s.markcolor, '#ffffff');
+	assert.equal(s.keys[0]?.roll, 40);
+	assert.equal(s.keys[0]?.ph, 0.3);
+	assert.equal(s.keys[0]?.hroll, -30);
+	assert.equal(s.keys[0]?.veins, 0);
+	assert.equal(readEmotion({name: 'ok', keys: [{}]}).keys[0]?.ph, 1, 'pupils are round by default');
 	const m = readEmotion({name: 'ok', keys: [{}], more: [{loop: 2, keys: [{t: 1, x: 500, blush: 1}]}]});
 	assert.equal(m.more[0]?.loop, 2);
 	assert.equal(m.more[0]?.keys[0]?.x, 80);
@@ -79,4 +92,13 @@ test('an example nobody edited is brought up to date, an edited one stays', asyn
 	assert.equal(emotions.find(e => e.name === 'sad')?.loop, 7);
 	assert.equal(emotions.find(e => e.name === 'sad')?.keys[0]?.r, 0.5);
 	assert.equal(emotions.some(e => e.name === 'angry'), false, 'a deleted example does not come back');
+});
+
+test('a compact emotion reads back the same', () => {
+	const e = readEmotion({name: 'ok', mark: 'zZ', markcolor: '#9ec0ff', loop: 3, keys: [{t: 0}, {t: 1, w: 120, ph: 1.2, ease: 'linear'}], more: [{loop: 2, keys: [{t: 0, yaw: 0.5}]}]});
+	const c = compactEmotion(e);
+	assert.deepEqual((c['keys'] as unknown[])[0], {t: 0});
+	assert.deepEqual((c['keys'] as unknown[])[1], {t: 1, ease: 'linear', w: 120, ph: 1.2});
+	assert.deepEqual(readEmotion(JSON.parse(JSON.stringify(c))), e);
+	assert.equal('mark' in compactEmotion(readEmotion({name: 'ok', keys: [{}]})), false);
 });

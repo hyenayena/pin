@@ -1,0 +1,32 @@
+{
+	"v": 1,
+	"name": "rage",
+	"color": "#ff3d2b",
+	"blink": [6, 12],
+	"wander": 0,
+	"bounce": 0.7,
+	"loop": 1,
+	"keys": [
+		{"t": 0, "w": 110, "h": 106, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+		{"t": 0.2, "w": 118, "h": 112, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "shake": 8, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+		{"t": 0.8, "w": 110, "h": 106, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "shake": 8, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+		{"t": 1, "w": 110, "h": 106, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4}
+	],
+	"more": [
+		{"loop": 1.6, "keys": [
+			{"t": 0, "w": 110, "h": 106, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+			{"t": 0.15, "w": 110, "h": 96, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "y": 12, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+			{"t": 0.3, "w": 110, "h": 114, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "y": -6, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+			{"t": 0.45, "w": 110, "h": 96, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "y": 12, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+			{"t": 0.6, "w": 110, "h": 106, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+			{"t": 0.75, "w": 110, "h": 96, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "y": 12, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+			{"t": 0.9, "w": 110, "h": 106, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4}
+		]},
+		{"loop": 2.2, "keys": [
+			{"t": 0, "w": 110, "h": 106, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+			{"t": 0.3, "w": 132, "h": 120, "r": 1, "tilt": 44, "top": 0.44, "shine": 0.9, "gap": 156, "pupil": 0.14, "y": 8, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+			{"t": 1.6, "w": 132, "h": 120, "r": 1, "tilt": 44, "top": 0.44, "shine": 0.9, "gap": 156, "pupil": 0.14, "y": 8, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4},
+			{"t": 2, "w": 110, "h": 106, "r": 1, "tilt": 40, "top": 0.38, "shine": 0.9, "gap": 156, "pupil": 0.14, "shake": 4, "roll": 14, "taper": 0.4, "ph": 2, "veins": 0.4}
+		]}
+	]
+}

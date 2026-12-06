@@ -12,6 +12,7 @@ A paired pin answers questions and allows or denies tool calls as you do. `pin f
 ## Commands (`help pin`)
 - `pin status` (safe): the endpoint, the firmware yena hands out, the pins (online or offline, firmware, last seen), pins waiting to pair.
 - `pin pair <code> [name]`, `pin forget <name>` (deny; refused for an assistant).
+- `pin emotions [send|play <name>]` (safe): the emotions, their folder and the files that do not read; send them to online pins again or play one there.
 - Firmware updates need no command: when a paired pin connects or asks from its settings, yena looks for the newest release of yenapin on GitHub (at most once per 10 minutes, one look at a time), downloads it when it is newer than the one it keeps (`yenapin.bin` checked against the release's `SHA256SUMS`, the ESP image header, the project name and the version) and offers it; the pin asks before it installs.
 
 ## The chat
@@ -19,21 +20,32 @@ The bridge follows the chat this process holds (chat's `currentChat()`): message
 
 ## Eyes and emotions
 The pin draws two cartoon eyes: big on its home, small above everything else. An emotion has up to three
-animations, which the pin plays in a random order, one loop at a time; each is a loop of key poses (openness, size,
-roundness, brow tilt, upper and lower lids, gaze, pupil size, shine, spacing, and the cartoon extras: moving the pair
-around (x, y), one eye bigger, a wink drawn as ^, heart eyes, star pupils, X eyes, a tear running down, shaking). The
-color is the eyes' (pupils are black; hearts, stars and tears keep their own). The pin springs between poses and
-emotions (`bounce` 0 settles softly, 1 overshoots and springs back), adds blinks, small glances and breathing, and
-shrinks the pair whenever a pose would reach past the round screen.
+animations, which the pin plays in a random order, one loop at a time; each is a loop of key poses: size, openness,
+roundness, egg shape, each eye's roll, brow slant, upper lids (also one lower than the other) and a curved lower lid,
+gaze, cross-eyes, pupil size and height, shine, spacing, and the cartoon extras: moving the pair (x, y), turning and
+tilting the head, one eye bigger, a wink drawn as ^, heart eyes, star pupils, X eyes, a tear running down, water on
+the lower lid, red veins, shaking. The color tints the whites (pupils are black; hearts, stars, tears and veins keep
+their own); an optional mark of a few characters ("?", "!", "zZ") bobs above the eyes. The pin springs between poses
+and emotions (`bounce` 0 settles softly, 1 overshoots and springs back), adds blinks, small glances and breathing, and
+shrinks the pair whenever a pose would reach past the round screen. Every part of an eye is a signed distance, so the
+edges are smooth; only small squares near an edge are worked out pixel by pixel, and an eye that did not change is not
+drawn again.
 - Files: `<data>/emotions/<name>.json` (`.yena/pin/emotions/`): the first animation is `loop`/`keys`, the others are
-  in `more` (`[{loop, keys}]`, at most two). Examples: calm, happy, love, starstruck, surprised, angry, sad, crying,
-  sleepy, wink, shy, scared, suspicious, three animations each. Each example is added once (one that comes with
-  an update appears; one you deleted stays deleted, listed in `.examples`) and one nobody edited is updated with the
-  module; edit them by hand or on the page **`/pin/eyes`** (signed-in): live preview drawn the same way as on the pin,
-  tabs for the three animations, Play all, a timeline of key poses, sliders, Save (online pins get it at once) and
-  Play on pin. Several animations, x and heart eyes need yenapin 0.2.5; older firmware plays the first animation.
+  in `more` (`[{loop, keys}]`, at most two); a key leaves out what equals the neutral pose. 48 examples, three
+  animations each: calm, happy, love, starstruck, surprised, angry, sad, crying, sleepy, wink, shy, scared,
+  suspicious, asleep, skeptical, curious, ouch, stoned, pinkeye, nauseous, sick, tired, exhausted, annoyed, furious,
+  rage, swearing, indignant, belligerent, hurt, disgusted, cynical, nervous, despondent, lonely, gloomy, dull, smug,
+  bored, shocked, dismayed, puzzled, amazed, cheeky, content, comfy, yes, no. Each example is added once (one that
+  comes with an update appears; one you deleted stays deleted, listed in `.examples`) and one nobody edited is
+  updated with the module; edit them by hand or on the page **`/pin/eyes`** (signed-in): live preview drawn the same
+  way as on the pin, tabs for the three animations, Play all, a timeline of key poses, sliders, the mark, Save (online
+  pins get it at once) and Play on pin. The newer fields and the mark need yenapin 0.3.0; older firmware ignores them.
+- `pin emotions` lists the emotions, the folder and the files that do not read; `pin emotions send` sends them to
+  online pins again (after editing files by hand), `pin emotions play <name>` plays one there. Safe for assistants.
+- The module's skill (`SKILL.md`) tells a chat how to write emotions: the format, every field, and what makes them
+  expressive.
 - A pin gets every emotion when it comes online; the one picked on the pin (Settings → Emotions) stays its choice.
-- At most 16 emotions, 3 animations each and 12 key poses per animation; names are `[a-z][a-z0-9-]{0,23}`; numbers are clamped to their ranges.
+- At most 64 emotions, 3 animations each and 12 key poses per animation; names are `[a-z][a-z0-9-]{0,23}`; numbers are clamped to their ranges.
 
 ## Limits and safety
 - `/pin` is a public WebSocket: an `Origin` header is refused (no browser), 30 upgrades per address per minute, 16 sockets that have not authenticated, 20 s for the handshake (10 minutes while pairing), at most 4 pins waiting to pair and 8 paired, 64 KiB per message, 1 MiB send queue, pings every 20 s and a close after 70 s of silence.

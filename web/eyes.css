@@ -20,7 +20,7 @@ main { display: grid; grid-template-columns: 200px 400px 1fr; gap: 24px; padding
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
 button, input, select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; }
 input[type=number] { width: 80px; border-radius: 10px; }
-input#name { border-radius: 10px; width: 100%; }
+input#name, input#mark { border-radius: 10px; width: 100%; }
 input[type=color] { padding: 0; width: 44px; height: 30px; border-radius: 10px; }
 input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; border: 0; background: none; }
 button { cursor: pointer; transition: transform .12s ease, background .12s ease, border-color .12s ease; }

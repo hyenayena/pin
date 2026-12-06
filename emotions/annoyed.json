@@ -1,0 +1,35 @@
+{
+	"v": 1,
+	"name": "annoyed",
+	"color": "#ffffff",
+	"blink": [3, 6],
+	"wander": 0.1,
+	"bounce": 0.3,
+	"loop": 3,
+	"keys": [
+		{"t": 0.3, "ease": "linear", "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gy": -0.9, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1},
+		{"t": 0.45, "ease": "linear", "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": 0.636, "gy": -0.636, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1},
+		{"t": 0.6, "ease": "linear", "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": 0.9, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1},
+		{"t": 0.75, "ease": "linear", "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": 0.636, "gy": 0.636, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1},
+		{"t": 0.9, "ease": "linear", "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gy": 0.9, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1},
+		{"t": 1.05, "ease": "linear", "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": -0.636, "gy": 0.636, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1},
+		{"t": 1.2, "ease": "linear", "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": -0.9, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1},
+		{"t": 1.35, "ease": "linear", "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": -0.636, "gy": -0.636, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1},
+		{"t": 1.5, "ease": "linear", "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gy": -0.9, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1},
+		{"t": 2.2, "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": 0.5, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1}
+	],
+	"more": [
+		{"loop": 3.6, "keys": [
+			{"t": 0, "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": 0.5, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1},
+			{"t": 0.4, "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": 0.95, "shine": 0.9, "gap": 156, "pupil": 0.36, "x": 12, "roll": 3, "ph": 1.1, "yaw": 0.2},
+			{"t": 2.6, "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": 0.95, "shine": 0.9, "gap": 156, "pupil": 0.36, "x": 12, "roll": 3, "ph": 1.1, "yaw": 0.2},
+			{"t": 3, "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": 0.5, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1}
+		]},
+		{"loop": 2.4, "keys": [
+			{"t": 0, "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": 0.5, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1},
+			{"t": 0.3, "w": 116, "h": 132, "r": 1, "tilt": 13, "top": 0.1, "gx": 0.5, "shine": 0.9, "gap": 156, "pupil": 0.36, "y": -8, "roll": 3, "ph": 1.1},
+			{"t": 0.7, "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.34, "gx": 0.5, "shine": 0.9, "gap": 156, "pupil": 0.36, "y": 4, "roll": 3, "ph": 1.1},
+			{"t": 1.8, "w": 116, "h": 124, "r": 1, "tilt": 13, "top": 0.2, "gx": 0.5, "shine": 0.9, "gap": 156, "pupil": 0.36, "roll": 3, "ph": 1.1}
+		]}
+	]
+}

@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {registerRoute, type WebRequest, type WebResponse} from './deps/web.js';
 import {EmotionError, type Emotions} from './emotions.js';
-import {emotionMessages, livePins, type Runtime} from './session.js';
+import {livePins, sendEmotions, type Runtime} from './session.js';
 
 /** The emotion editor: /pin/eyes (signed-in like every page) and its API under /pin/emotions. */
 
@@ -29,11 +29,7 @@ const fail = (rt: Runtime, err: unknown): WebResponse => {
 	return json(500, {error: 'Failed'});
 };
 
-/** Sends the emotions again to every online pin (after a save or a delete). */
-async function broadcast(rt: Runtime): Promise<void> {
-	const msgs = await emotionMessages(rt);
-	for (const p of livePins().values()) for (const m of msgs) p.send(m);
-}
+const broadcast = async (rt: Runtime): Promise<void> => void (await sendEmotions(rt));
 
 export function registerEyesPages(rt: Runtime, emotions: Emotions): void {
 	for (const [endpoint, type] of Object.entries(FILES)) {

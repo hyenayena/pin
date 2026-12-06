@@ -1,0 +1,29 @@
+{
+	"v": 1,
+	"name": "stoned",
+	"color": "#fff3f1",
+	"blink": [5, 9],
+	"wander": 0.3,
+	"bounce": 0.2,
+	"loop": 6,
+	"keys": [
+		{"t": 0, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.42, "bottom": 0.24, "shine": 0.9, "gap": 156, "pupil": 0.46, "x": -8, "roll": -2, "ph": 1.04, "cross": 0.15, "hroll": -8, "veins": 1},
+		{"t": 3, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.42, "bottom": 0.24, "shine": 0.9, "gap": 156, "pupil": 0.46, "x": 8, "roll": -2, "ph": 1.04, "cross": 0.15, "hroll": 8, "veins": 1},
+		{"t": 6, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.42, "bottom": 0.24, "shine": 0.9, "gap": 156, "pupil": 0.46, "x": -8, "roll": -2, "ph": 1.04, "cross": 0.15, "hroll": -8, "veins": 1}
+	],
+	"more": [
+		{"loop": 5, "keys": [
+			{"t": 0, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.42, "bottom": 0.24, "shine": 0.9, "gap": 156, "pupil": 0.46, "roll": -2, "ph": 1.04, "cross": 0.15, "veins": 1},
+			{"t": 2, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.42, "bottom": 0.24, "gx": 0.6, "gy": -0.4, "shine": 0.9, "gap": 156, "pupil": 0.46, "roll": -2, "ph": 1.04, "cross": 0.35, "veins": 1},
+			{"t": 3.5, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.42, "bottom": 0.24, "gx": -0.4, "gy": -0.2, "shine": 0.9, "gap": 156, "pupil": 0.46, "roll": -2, "ph": 1.04, "cross": 0.15, "veins": 1},
+			{"t": 5, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.42, "bottom": 0.24, "shine": 0.9, "gap": 156, "pupil": 0.46, "roll": -2, "ph": 1.04, "cross": 0.15, "veins": 1}
+		]},
+		{"loop": 3, "keys": [
+			{"t": 0, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.42, "bottom": 0.24, "shine": 0.9, "gap": 156, "pupil": 0.46, "roll": -2, "ph": 1.04, "cross": 0.15, "veins": 1},
+			{"t": 0.3, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.5, "bottom": 0.4, "shine": 0.9, "gap": 156, "pupil": 0.46, "shake": 0.6, "roll": -2, "ph": 1.04, "cross": 0.15, "veins": 1},
+			{"t": 0.6, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.42, "bottom": 0.3, "shine": 0.9, "gap": 156, "pupil": 0.46, "roll": -2, "ph": 1.04, "cross": 0.15, "veins": 1},
+			{"t": 0.9, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.42, "bottom": 0.42, "shine": 0.9, "gap": 156, "pupil": 0.46, "shake": 0.6, "roll": -2, "ph": 1.04, "cross": 0.15, "veins": 1},
+			{"t": 1.5, "w": 124, "h": 122, "r": 1, "tilt": -2, "top": 0.42, "bottom": 0.24, "shine": 0.9, "gap": 156, "pupil": 0.46, "roll": -2, "ph": 1.04, "cross": 0.15, "veins": 1}
+		]}
+	]
+}

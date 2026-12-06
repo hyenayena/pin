@@ -1,0 +1,31 @@
+{
+	"v": 1,
+	"name": "puzzled",
+	"color": "#ffffff",
+	"blink": [3, 6],
+	"wander": 0.3,
+	"bounce": 0.4,
+	"mark": "?",
+	"markcolor": "#ffd23c",
+	"loop": 3.6,
+	"keys": [
+		{"t": 0, "w": 120, "h": 132, "r": 1, "gx": 0.3, "gy": -0.3, "shine": 0.9, "gap": 156, "pupil": 0.36, "asym": -0.5, "ph": 1.06, "lidasym": 0.3, "hroll": -13},
+		{"t": 0.6, "w": 120, "h": 132, "r": 1, "gx": 0.3, "gy": -0.3, "shine": 0.9, "gap": 156, "pupil": 0.36, "asym": 0.5, "ph": 1.06, "lidasym": -0.3, "hroll": 13},
+		{"t": 1.8, "w": 120, "h": 132, "r": 1, "gx": 0.3, "gy": -0.3, "shine": 0.9, "gap": 156, "pupil": 0.36, "asym": 0.5, "ph": 1.06, "lidasym": -0.3, "hroll": 13},
+		{"t": 2.4, "w": 120, "h": 132, "r": 1, "gx": 0.3, "gy": -0.3, "shine": 0.9, "gap": 156, "pupil": 0.36, "asym": -0.5, "ph": 1.06, "lidasym": 0.3, "hroll": -13}
+	],
+	"more": [
+		{"loop": 3.6, "keys": [
+			{"t": 0, "w": 120, "h": 132, "r": 1, "gx": 0.3, "gy": -0.3, "shine": 0.9, "gap": 156, "pupil": 0.36, "asym": -0.5, "ph": 1.06, "lidasym": 0.3, "hroll": -13},
+			{"t": 0.8, "w": 120, "h": 132, "r": 1, "gx": 0.6, "gy": -0.8, "shine": 0.9, "gap": 156, "pupil": 0.36, "y": -8, "asym": -0.5, "ph": 1.06, "lidasym": 0.3, "hroll": -13},
+			{"t": 2.6, "w": 120, "h": 132, "r": 1, "gx": 0.6, "gy": -0.8, "shine": 0.9, "gap": 156, "pupil": 0.36, "y": -8, "asym": -0.5, "ph": 1.06, "lidasym": 0.3, "hroll": -13},
+			{"t": 3.2, "w": 120, "h": 132, "r": 1, "gx": 0.3, "gy": -0.3, "shine": 0.9, "gap": 156, "pupil": 0.36, "asym": -0.5, "ph": 1.06, "lidasym": 0.3, "hroll": -13}
+		]},
+		{"loop": 2.8, "keys": [
+			{"t": 0, "w": 120, "h": 132, "r": 1, "gx": 0.3, "gy": -0.3, "shine": 0.9, "gap": 156, "pupil": 0.36, "asym": -0.5, "ph": 1.06, "lidasym": 0.3, "hroll": -13},
+			{"t": 0.5, "w": 120, "h": 112, "r": 1, "top": 0.4, "gx": 0.3, "gy": -0.3, "shine": 0.9, "gap": 156, "pupil": 0.36, "asym": -0.5, "ph": 1.06, "lidasym": 0.3, "hroll": -13},
+			{"t": 1.6, "w": 120, "h": 112, "r": 1, "top": 0.4, "gx": 0.3, "gy": -0.3, "shine": 0.9, "gap": 156, "pupil": 0.36, "asym": -0.5, "ph": 1.06, "lidasym": 0.3, "hroll": -13},
+			{"t": 2.2, "w": 120, "h": 132, "r": 1, "gx": 0.3, "gy": -0.3, "shine": 0.9, "gap": 156, "pupil": 0.36, "asym": -0.5, "ph": 1.06, "lidasym": 0.3, "hroll": -13}
+		]}
+	]
+}

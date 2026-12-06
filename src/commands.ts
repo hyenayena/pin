@@ -3,7 +3,8 @@ import {commandError, line, printStyled, sanitizeText, span, table} from './deps
 import {webStatus} from './deps/web.js';
 import {DevicesError} from './devices.js';
 import {newDeviceId, normalizeCode} from './protocol.js';
-import {livePins, type Runtime} from './session.js';
+import {EMOTION_LIMITS} from './emotions.js';
+import {livePins, sendEmotions, type Runtime} from './session.js';
 
 const clip = (s: string, n = 200): string => sanitizeText(s, n);
 
@@ -83,6 +84,33 @@ async function forget(rt: Runtime, ctx: CommandContext, name: string | undefined
 	ctx.print(`✓ Forgot ${name}. It pairs again with a new code.`);
 }
 
+/** The emotions as the pin gets them: which read, which do not, and sending them or playing one on online pins. */
+async function emotionsCmd(rt: Runtime, ctx: CommandContext, what: string | undefined, name: string | undefined): Promise<void> {
+	if (!rt.emotions) throw commandError('failed', 'Emotions are not available in this process');
+	const {emotions, broken} = await rt.emotions.list();
+	if (what === 'send') {
+		const pins = await sendEmotions(rt);
+		return ctx.print(pins ? `✓ Sent ${emotions.length} emotions to ${pins} pin${pins === 1 ? '' : 's'}` : 'No pin is online; a pin gets them when it connects');
+	}
+	if (what === 'play') {
+		if (!name || !emotions.some(e => e.name === name)) throw commandError('not-found', `There is no emotion "${clip(name ?? '', 32)}" that reads`);
+		await sendEmotions(rt);
+		let pins = 0;
+		for (const p of livePins().values()) {
+			p.send({t: 'emote', name});
+			pins++;
+		}
+		return ctx.print(pins ? `✓ Playing ${name} on ${pins} pin${pins === 1 ? '' : 's'}` : 'No pin is online');
+	}
+	if (what !== undefined) throw commandError('usage', 'Usage: pin emotions [send|play <name>]');
+	const blocks: StyledBlock[] = [
+		line(span(`${emotions.length} of at most ${EMOTION_LIMITS.emotions} emotions: `, {tone: 'muted'}), emotions.map(e => e.name).join(', ') || span('none', {tone: 'muted'})),
+	];
+	blocks.push(line(span('Folder: ', {tone: 'muted'}), clip(rt.emotions.dir, 300)));
+	if (broken.length) blocks.push(line(span('Not read (fix or remove): ', {tone: 'warn'}), clip(broken.join(', '), 600)));
+	printStyled(ctx, blocks);
+}
+
 export function createPinCommand(rt: Runtime): Command {
 	return {
 		name: 'pin',
@@ -105,6 +133,16 @@ export function createPinCommand(rt: Runtime): Command {
 				],
 			},
 			{name: 'forget', usage: 'pin forget <name>', description: 'Unpair a pin and drop its key', agent: 'deny', args: [{name: 'name', description: 'The pin'}]},
+			{
+				name: 'emotions',
+				usage: 'pin emotions [send|play <name>]',
+				description: 'The eyes\' emotions: which files read and which do not; send them to online pins again, or play one there',
+				agent: 'safe',
+				args: [
+					{name: 'action', description: 'send, or play'},
+					{name: 'name', description: 'The emotion to play'},
+				],
+			},
 		],
 		run: async (args, ctx) => {
 			const [sub, ...rest] = args;
@@ -115,8 +153,10 @@ export function createPinCommand(rt: Runtime): Command {
 					return pair(rt, ctx, rest[0], rest[1]);
 				case 'forget':
 					return forget(rt, ctx, rest[0]);
+				case 'emotions':
+					return emotionsCmd(rt, ctx, rest[0], rest[1]);
 				default:
-					throw commandError('usage', `Unknown subcommand "${clip(sub, 32)}". Usage: pin status|pair|forget`);
+					throw commandError('usage', `Unknown subcommand "${clip(sub, 32)}". Usage: pin status|pair|forget|emotions`);
 			}
 		},
 	};

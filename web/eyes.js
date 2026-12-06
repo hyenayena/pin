@@ -1,34 +1,46 @@
 'use strict';
-// The pin's eyes, drawn the way yenapin's eyes.c draws them: key poses over a loop, every number on a damped spring
-// (bouncy as the emotion asks), blinks, small glances and breathing on top. Keep the two in step.
+// The pin's eyes, drawn the way yenapin's eyes.c and eyes_draw.c draw them: key poses over a loop, every number on a
+// damped spring (bouncy as the emotion asks), blinks, small glances and breathing on top; each part of an eye is a
+// signed distance, so edges are smooth. Keep the two in step.
 
 const POSE = {
 	open: [0, 1, 1, 0.01],
 	w: [24, 170, 92, 1],
 	h: [16, 190, 104, 1],
 	r: [0, 1, 0.9, 0.01],
+	taper: [-0.6, 0.6, 0, 0.01],
+	roll: [-40, 40, 0, 1],
 	tilt: [-45, 45, 0, 1],
 	top: [0, 0.95, 0, 0.01],
+	lidasym: [-1, 1, 0, 0.01],
 	bottom: [0, 0.95, 0, 0.01],
+	pupil: [0, 0.9, 0.5, 0.01],
+	ph: [0.3, 2, 1, 0.01],
 	gx: [-1, 1, 0, 0.01],
 	gy: [-1, 1, 0, 0.01],
+	cross: [-1, 1, 0, 0.01],
 	shine: [0, 1, 0.8, 0.01],
 	gap: [60, 260, 150, 1],
-	pupil: [0, 0.9, 0.5, 0.01],
-	y: [-80, 80, 0, 1],
-	x: [-80, 80, 0, 1],
 	asym: [-1, 1, 0, 0.01],
+	x: [-80, 80, 0, 1],
+	y: [-80, 80, 0, 1],
+	yaw: [-1, 1, 0, 0.01],
+	hroll: [-30, 30, 0, 1],
 	wink: [-1, 1, 0, 0.01],
 	heart: [0, 1, 0, 0.01],
 	star: [0, 1, 0, 0.01],
 	ko: [0, 1, 0, 0.01],
 	tear: [0, 1, 0, 0.01],
+	wet: [0, 1, 0, 0.01],
+	veins: [0, 1, 0, 0.01],
 	shake: [0, 12, 0, 0.1],
 };
 const LABELS = {
-	open: 'Open', w: 'Width', h: 'Height', r: 'Round', tilt: 'Brow', top: 'Upper lid', bottom: 'Lower lid', gx: 'Look ←→',
-	gy: 'Look ↑↓', shine: 'Shine', gap: 'Spacing', pupil: 'Pupil', y: 'Move ↑↓', x: 'Move ←→', asym: 'Lopsided', wink: 'Wink L / R',
-	heart: 'Heart eyes', star: 'Stars', ko: 'Knocked out', tear: 'Tear', shake: 'Shake',
+	open: 'Open', w: 'Width', h: 'Height', r: 'Round', taper: 'Egg', roll: 'Roll', tilt: 'Brow', top: 'Upper lid',
+	lidasym: 'Lid L / R', bottom: 'Lower lid', pupil: 'Pupil', ph: 'Pupil height', gx: 'Look ←→', gy: 'Look ↑↓',
+	cross: 'Cross-eyed', shine: 'Shine', gap: 'Spacing', asym: 'Lopsided', x: 'Move ←→', y: 'Move ↑↓', yaw: 'Head turn',
+	hroll: 'Head tilt', wink: 'Wink L / R', heart: 'Heart eyes', star: 'Stars', ko: 'Knocked out', tear: 'Tear',
+	wet: 'Wet', veins: 'Veins', shake: 'Shake',
 };
 const FIELDS = Object.keys(POSE);
 const COLOR_FIELDS = ['cr', 'cg', 'cb'];
@@ -36,12 +48,17 @@ const GAZE_X = 12;
 const GAZE_Y = 8;
 const SIZE = 466;
 const LAYOUT = {cy: 225, s: 1.5}; // the pin's home
-const C_HEART = '#ff3d6e';
-const C_STAR = '#ffc93c';
-const C_TEAR = '110,198,255';
+const DEG = Math.PI / 180;
+const C_HEART = [255, 61, 110];
+const C_STAR = [255, 201, 60];
+const C_TEAR = [110, 198, 255];
+const C_WATER = [143, 211, 255];
+const C_VEIN = [224, 48, 58];
+const C_PUPIL = [0, 0, 0];
 
 const $ = id => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smoothstep = x => x * x * (3 - 2 * x);
 const rnd = (lo, hi) => lo + (hi - lo) * Math.random();
 
@@ -52,7 +69,7 @@ function rgbOf(hex) {
 
 function keyValues(e, k) {
 	const [r, g, b] = rgbOf(e.color);
-	return {...Object.fromEntries(FIELDS.map(f => [f, k[f]])), cr: r, cg: g, cb: b};
+	return {...Object.fromEntries(FIELDS.map(f => [f, k[f] ?? POSE[f][2]])), cr: r, cg: g, cb: b};
 }
 
 function sample(e, t) {
@@ -88,44 +105,336 @@ function spring(s, target, omega, zeta, dt) {
 	}
 }
 
-// One eye's size and centre, as eyes.c's eye_of().
-function geom(v, side, s, dx, dy, blink, breath) {
-	const k = 1 + side * v.asym * 0.3;
+// One eye, as eyes.c's geometry(): everything in screen pixels, u/v the eye's own frame turned by rot.
+function geometry(f, side) {
+	const v = f.v;
+	const s = f.s;
+	const yaw = v.yaw;
+	const hroll = v.hroll * DEG;
+	const k = (1 + side * v.asym * 0.3) * (1 - 0.18 * yaw * side);
 	const wink = Math.max(0, side < 0 ? -v.wink : v.wink);
-	const w = v.w * s * k * (1 + breath * 0.5);
-	const fullH = v.h * s * k * v.open;
-	const shut = clamp(1 - wink / 0.75, 0, 1) * clamp(1 - v.ko / 0.75, 0, 1);
-	const h = fullH * blink * shut * (1 + breath);
-	const ex = SIZE / 2 + dx + v.x * s + side * v.gap * s * 0.5 + v.gx * GAZE_X * s;
-	const ey = LAYOUT.cy + dy + v.y * s + v.gy * GAZE_Y * s;
-	return {k, wink, w, fullH, h, ex, ey};
+	const shut = clamp01(1 - wink / 0.75) * clamp01(1 - v.ko / 0.75);
+	const g = {side};
+	g.a = v.w * s * k * 0.5;
+	g.full_b = v.h * s * k * v.open * 0.5;
+	g.b = g.full_b * f.blink * shut;
+	const px = v.x * s + side * v.gap * s * 0.5 * (1 - 0.12 * Math.abs(yaw)) + yaw * 28 * s + v.gx * GAZE_X * s;
+	const py = v.y * s + v.gy * GAZE_Y * s;
+	const ch = Math.cos(hroll);
+	const shr = Math.sin(hroll);
+	g.ex = f.cx + px * ch - py * shr;
+	g.ey = f.cy + px * shr + py * ch;
+	g.rot = hroll - side * v.roll * DEG;
+	g.taper = v.taper;
+	g.r = v.r;
+	const extra = side > 0 ? Math.max(0, v.lidasym) : Math.max(0, -v.lidasym);
+	g.top = clamp(v.top + extra * 0.45, 0, 0.95);
+	g.slope = Math.tan(v.tilt * DEG) * -side;
+	g.bottom = v.bottom;
+	g.prx = v.pupil * g.a;
+	g.pry = g.prx * v.ph;
+	let gx = v.gx + yaw * 0.6 - side * v.cross * 0.7;
+	let gy = v.gy;
+	const l = Math.hypot(gx, gy);
+	if (l > 1) {
+		gx /= l;
+		gy /= l;
+	}
+	const ox = gx * Math.max(0, g.a - g.prx) * 0.84;
+	const oy = gy * Math.max(0, g.full_b - g.pry) * 0.84;
+	const cr = Math.cos(g.rot);
+	const sr = Math.sin(g.rot);
+	g.pu = cr * ox + sr * oy;
+	g.pv = -sr * ox + cr * oy;
+	g.shine = v.shine;
+	g.heart = v.heart;
+	g.star = v.star;
+	g.ko = v.ko;
+	g.wink = wink;
+	g.mark_len = g.a * 0.8;
+	g.mark_w = Math.max(3, g.a * 0.24);
+	g.tear = v.tear;
+	g.tear_x = g.ex + side * g.a * 0.6;
+	g.wet = v.wet;
+	g.veins = v.veins;
+	g.tint = [Math.round(clamp01(v.cr) * 255), Math.round(clamp01(v.cg) * 255), Math.round(clamp01(v.cb) * 255)];
+	return g;
 }
 
-// The scale at which the pair fits inside the round screen, as eyes.c's fit().
+// How far the farthest point of the eyes is from the middle of the round screen, and the scale at which they fit.
 const FIT_R = SIZE / 2 - 8;
-function fit(v, s, dx, dy) {
-	const reach = sc => {
-		let far = 0;
-		for (const side of [-1, 1]) {
-			const g = geom(v, side, sc, dx, dy, 1, 0);
-			const hw = g.w * (v.heart > 0.01 ? 0.55 : 0.5);
-			const hh = Math.max(g.fullH, g.w * v.heart) * 0.5;
-			const rr = v.r * Math.min(hw, hh) * 0.293;
-			far = Math.max(far, Math.hypot(Math.abs(g.ex - SIZE / 2) + hw - rr, Math.abs(g.ey - SIZE / 2) + hh - rr));
-		}
-		return far;
-	};
+function reach(f) {
+	let far = 0;
+	for (const side of [-1, 1]) {
+		const g = geometry(f, side);
+		const A = Math.max(g.a * (1 + 0.5 * Math.abs(g.taper)), g.a * 1.1 * g.heart);
+		const B = Math.max(g.full_b, g.a * g.heart);
+		const c = Math.abs(Math.cos(g.rot));
+		const s = Math.abs(Math.sin(g.rot));
+		const rr = g.r * Math.min(A, B) * 0.293;
+		const dx = Math.abs(g.ex - SIZE / 2) + c * A + s * B - rr;
+		const dy = Math.abs(g.ey - SIZE / 2) + s * A + c * B - rr;
+		far = Math.max(far, Math.hypot(dx, dy));
+	}
+	return far;
+}
+function fit(f) {
 	for (let i = 0; i < 6; i++) {
-		const d = reach(s);
-		if (d <= FIT_R) break;
-		s *= clamp(FIT_R / d, 0.7, 0.999);
+		const d = reach(f);
+		if (d <= FIT_R) return;
+		f.s *= clamp(FIT_R / d, 0.7, 0.999);
+	}
+}
+
+// ---------- signed distances (pixels, negative inside), as in eyes_draw.c ----------
+
+const cov = d => clamp01(0.5 - d);
+function sdRbox(x, y, a, b, rr) {
+	const qx = Math.abs(x) - (a - rr);
+	const qy = Math.abs(y) - (b - rr);
+	return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rr;
+}
+const sdEllipse = (x, y, irx, iry, rmin) => (Math.hypot(x * irx, y * iry) - 1) * rmin;
+function sdSeg(x, y, ax, ay, bx, by, ibb) {
+	const px = x - ax;
+	const py = y - ay;
+	const dx = bx - ax;
+	const dy = by - ay;
+	const h = clamp01((px * dx + py * dy) * ibb);
+	return Math.hypot(px - dx * h, py - dy * h);
+}
+// A heart 1.207 wide and 1.104 tall, its point at the origin, y up.
+function sdHeart(x, y) {
+	x = Math.abs(x);
+	if (y + x > 1) return Math.hypot(x - 0.25, y - 0.75) - 0.35355;
+	const d1 = x * x + (y - 1) * (y - 1);
+	const m = 0.5 * Math.max(x + y, 0);
+	const d2 = (x - m) * (x - m) + (y - m) * (y - m);
+	return Math.sqrt(Math.min(d1, d2)) * (x > y ? 1 : -1);
+}
+// A five-pointed star of outer radius r, pointing up (y up).
+const K1X = 0.809017;
+const K1Y = -0.587785;
+const K2X = -0.809017;
+const K2Y = -0.587785;
+const SBX = 0.45 * -K1Y;
+const SBY = 0.45 * K1X - 1;
+const SIBB = 1 / (SBX * SBX + SBY * SBY);
+function sdStar(x, y, r) {
+	x = Math.abs(x);
+	let d = Math.max(K1X * x + K1Y * y, 0);
+	x -= 2 * d * K1X;
+	y -= 2 * d * K1Y;
+	d = Math.max(K2X * x + K2Y * y, 0);
+	x -= 2 * d * K2X;
+	y -= 2 * d * K2Y;
+	x = Math.abs(x);
+	y -= r;
+	const h = Math.min(Math.max((x * SBX + y * SBY) * SIBB, 0), r);
+	const l = Math.hypot(x - SBX * h, y - SBY * h);
+	return y * SBX - x * SBY > 0 ? l : -l;
+}
+
+// Everything about one eye worked out once per frame.
+function prepare(g) {
+	const s = {g, cr: Math.cos(g.rot), sr: Math.sin(g.rot)};
+	s.body_a = g.a * (1 - g.heart);
+	s.body_b = g.b * (1 - g.heart);
+	s.body = s.body_a > 1.5 && s.body_b > 1.5;
+	s.rr = g.r * Math.min(s.body_a, s.body_b);
+	s.kt = g.full_b > 1 ? (0.5 * g.taper) / g.full_b : 0;
+	s.cphi = 1 / Math.sqrt(1 + g.slope * g.slope);
+	if (g.bottom > 0.01) {
+		const rx = 1.5 * g.a;
+		const ry = 1.2 * g.b;
+		s.ll = {vc: g.b - g.bottom * 2 * g.b + ry, irx: 1 / rx, iry: 1 / ry, rmin: Math.min(rx, ry)};
+	}
+	const prx = g.prx * (1 - g.star);
+	const pry = g.pry * (1 - g.star);
+	if (prx > 0.5 && pry > 0.5) s.pupil = {irx: 1 / prx, iry: 1 / pry, rmin: Math.min(prx, pry)};
+	s.star_r = g.prx * 1.35 * g.star;
+	const shine = g.shine * clamp01(1 - g.star * 1.5);
+	if (shine > 0.02 && g.prx > 4) s.hl = {u: g.pu + 0.36 * g.prx, v: g.pv - 0.4 * g.pry, r: 0.34 * g.prx, a: clamp01(shine * 1.6)};
+	if (g.heart > 0.01) {
+		const hw = 2 * g.a * 1.1 * g.heart;
+		const sq = g.full_b > 1 ? Math.max(g.b / g.full_b, 0.05) : 1;
+		s.heart = {s: hw / 1.207, sq, hu: -0.24 * hw, hv: -0.22 * hw * 0.92 * sq, hirx: 1 / (0.08 * hw), hiry: 1 / (0.064 * hw * sq), hrmin: 0.064 * hw * sq};
+	}
+	s.mk_r = g.mark_w * 0.5;
+	if (g.ko > 0.02) {
+		const l = g.mark_len * g.ko;
+		s.ko = {l, ibb: l > 0.1 ? 1 / (8 * l * l) : 0};
+	}
+	const wk = clamp01((g.wink - 0.4) / 0.4);
+	if (wk > 0) {
+		const cw = g.mark_len;
+		const ch = cw * 0.45;
+		s.wink = {a: wk, cw, ch, ibb: 1 / (cw * cw + ch * ch)};
+	}
+	if (g.tear > 0.02 && g.tear < 0.98) {
+		const fb = g.full_b;
+		const r = g.a * 0.2 * (0.5 + 0.5 * Math.min(1, g.tear * 4));
+		s.tear = {x: g.tear_x, y: g.ey + fb * 0.6 + g.tear * fb * 2.2, r, opa: g.tear > 0.75 ? (1 - g.tear) / 0.25 : 1, ik: 1 / (0.7 * r)};
+	}
+	if (g.wet > 0.01 && g.full_b > 1) s.wet = {v0: g.full_b * (1 - 0.7 * g.wet), ia: 1 / (g.full_b * 0.4)};
+	if (g.veins > 0.01) {
+		const V = [[-0.97, -0.12, -0.6, -0.02], [-0.6, -0.02, -0.42, 0.16], [0.95, 0.28, 0.58, 0.16]];
+		s.veins = V.map(([x0, y0, x1, y1]) => {
+			const p = [x0 * g.a * -g.side, y0 * g.b, x1 * g.a * -g.side, y1 * g.b];
+			const dx = p[2] - p[0];
+			const dy = p[3] - p[1];
+			return [...p, 1 / Math.max(dx * dx + dy * dy, 1e-3)];
+		});
+		s.vein_w = Math.max(0.8, g.a * 0.022);
 	}
 	return s;
+}
+
+function mix(c, to, a) {
+	if (a <= 0) return;
+	if (a > 1) a = 1;
+	c[0] += (to[0] - c[0]) * a;
+	c[1] += (to[1] - c[1]) * a;
+	c[2] += (to[2] - c[2]) * a;
+}
+
+// The colour of one point: [r, g, b, a] premultiplied 0..255, and how far it is from the nearest edge.
+const near = {d: 0};
+function shade(s, X, Y, out) {
+	const g = s.g;
+	let n = 1e9;
+	const edge = d => {
+		const a = Math.abs(d);
+		if (a < n) n = a;
+		return cov(d);
+	};
+	let r = 0;
+	let gg = 0;
+	let b = 0;
+	let al = 0;
+	const over = (col, a) => {
+		if (a <= 0) return;
+		const k = 1 - a;
+		r = col[0] * a + r * k;
+		gg = col[1] * a + gg * k;
+		b = col[2] * a + b * k;
+		al = 255 * a + al * k;
+	};
+	const dx = X - g.ex;
+	const dy = Y - g.ey;
+	const u = s.cr * dx + s.sr * dy;
+	const v = -s.sr * dx + s.cr * dy;
+	if (s.tear) {
+		const t = s.tear;
+		const d1 = Math.hypot(X - t.x, Y - t.y) - t.r;
+		const d2 = Math.hypot(X - t.x, Y - (t.y - 1.15 * t.r)) - 0.3 * t.r;
+		const h = clamp01(0.5 + 0.5 * (d2 - d1) * t.ik);
+		over(C_TEAR, edge(d2 + (d1 - d2) * h - 0.7 * t.r * h * (1 - h)) * t.opa);
+	}
+	if (s.body) {
+		const ut = u * (1 - s.kt * v + s.kt * s.kt * v * v);
+		let bd = sdRbox(ut, v, s.body_a, s.body_b, s.rr);
+		bd = Math.max(bd, (-g.b + g.top * 2 * g.b + g.slope * u - v) * s.cphi);
+		if (s.ll) bd = Math.max(bd, -sdEllipse(ut, v - s.ll.vc, s.ll.irx, s.ll.iry, s.ll.rmin));
+		const cb = edge(bd);
+		if (cb > 0) {
+			const k = [...g.tint];
+			if (s.veins) for (const [ax, ay, bx, by, ibb] of s.veins) mix(k, C_VEIN, edge(sdSeg(u, v, ax, ay, bx, by, ibb) - s.vein_w) * g.veins * 0.85);
+			if (s.wet) {
+				// a ramp, not an edge: a square is one colour only away from it
+				const w0 = s.wet.v0;
+				const w1 = w0 + 1 / s.wet.ia;
+				n = Math.min(n, v < w0 ? w0 - v : v > w1 ? v - w1 : 0);
+				mix(k, C_WATER, clamp01((v - w0) * s.wet.ia) * 0.8 * g.wet);
+			}
+			const pu = u - g.pu;
+			const pv = v - g.pv;
+			if (s.pupil) mix(k, C_PUPIL, edge(sdEllipse(pu, pv, s.pupil.irx, s.pupil.iry, s.pupil.rmin)));
+			if (s.star_r > 1) mix(k, C_STAR, edge(sdStar(pu, -pv, s.star_r)));
+			if (s.hl) mix(k, g.tint, edge(Math.hypot(u - s.hl.u, v - s.hl.v) - s.hl.r) * s.hl.a);
+			over(k, cb);
+		}
+	}
+	if (s.heart) {
+		const h = s.heart;
+		const ch = edge(sdHeart(u / h.s, 0.552 - v / h.sq / h.s) * h.s * Math.min(1, h.sq));
+		over(C_HEART, ch);
+		if (g.shine > 0.02) over(g.tint, edge(sdEllipse(u - h.hu, v - h.hv, h.hirx, h.hiry, h.hrmin)) * ch * clamp01(g.shine * 1.6) * 0.86 * g.heart);
+	}
+	if (s.ko) {
+		const l = s.ko.l;
+		over(g.tint, edge(Math.min(sdSeg(u, v, -l, -l, l, l, s.ko.ibb), sdSeg(u, v, -l, l, l, -l, s.ko.ibb)) - s.mk_r));
+	}
+	if (s.wink) {
+		const w = s.wink;
+		over(g.tint, edge(Math.min(sdSeg(u, v, -w.cw, w.ch * 0.5, 0, -w.ch * 0.5, w.ibb), sdSeg(u, v, 0, -w.ch * 0.5, w.cw, w.ch * 0.5, w.ibb)) - s.mk_r) * w.a);
+	}
+	out[0] = r;
+	out[1] = gg;
+	out[2] = b;
+	out[3] = al;
+	near.d = n;
+}
+
+// Every pixel the eye can touch.
+function bounds(g) {
+	const c = Math.abs(Math.cos(g.rot));
+	const s = Math.abs(Math.sin(g.rot));
+	let A = Math.max(g.a * (1 + 0.5 * Math.abs(g.taper)), g.a * 1.21 * g.heart);
+	let B = Math.max(g.full_b, g.a * 1.1 * g.heart * 0.6);
+	A = Math.max(A, g.mark_len + g.mark_w) + 2;
+	B = Math.max(B, g.mark_len + g.mark_w) + 2;
+	let x1 = g.ex - (c * A + s * B);
+	let x2 = g.ex + (c * A + s * B);
+	const y1 = g.ey - (s * A + c * B);
+	let y2 = g.ey + (s * A + c * B);
+	if (g.tear > 0.02 && g.tear < 0.98) {
+		const tr = g.a * 0.2;
+		x1 = Math.min(x1, g.tear_x - tr - 2);
+		x2 = Math.max(x2, g.tear_x + tr + 2);
+		y2 = Math.max(y2, g.ey + g.full_b * 2.8 + tr + 2);
+	}
+	return [Math.max(0, Math.floor(x1)), Math.max(0, Math.floor(y1)), Math.min(SIZE - 1, Math.ceil(x2)), Math.min(SIZE - 1, Math.ceil(y2))];
+}
+
+// Paints an eye over the image: squares far from every edge are one colour, the others are split down to pixels.
+function paintEye(g, img) {
+	const s = prepare(g);
+	const [x1, y1, x2, y2] = bounds(g);
+	const px = [0, 0, 0, 0];
+	const put = (x, y) => {
+		const a = px[3] / 255;
+		if (a <= 0) return;
+		const i = (y * SIZE + x) * 4;
+		img[i] = px[0] + img[i] * (1 - a);
+		img[i + 1] = px[1] + img[i + 1] * (1 - a);
+		img[i + 2] = px[2] + img[i + 2] * (1 - a);
+	};
+	const margin = g.taper !== 0 ? 3 : 0;
+	const tile = (x0, y0, w, h, size) => {
+		shade(s, x0 + w / 2, y0 + h / 2, px);
+		if (near.d > size * 0.7072 + 1.5 + margin) {
+			if (px[3] > 0) for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) put(x, y);
+			return;
+		}
+		if (size > 2) {
+			const hs = size / 2;
+			for (let y = 0; y < h; y += hs) for (let x = 0; x < w; x += hs) tile(x0 + x, y0 + y, Math.min(hs, w - x), Math.min(hs, h - y), hs);
+			return;
+		}
+		for (let y = y0; y < y0 + h; y++)
+			for (let x = x0; x < x0 + w; x++) {
+				shade(s, x + 0.5, y + 0.5, px);
+				put(x, y);
+			}
+	};
+	for (let y = y1; y <= y2; y += 16) for (let x = x1; x <= x2; x += 16) tile(x, y, Math.min(16, x2 + 1 - x), Math.min(16, y2 + 1 - y), 16);
 }
 
 class Eyes {
 	constructor(canvas) {
 		this.ctx = canvas.getContext('2d');
+		this.image = this.ctx.createImageData(SIZE, SIZE);
 		this.emotion = null;
 		this.t = 0;
 		this.springs = {};
@@ -161,6 +470,7 @@ class Eyes {
 		}
 	}
 
+	// 1 while open, down to 0 halfway through a blink: quick close, softer open.
 	blink(dt) {
 		const e = this.emotion;
 		if (this.blinkT < 0) {
@@ -184,7 +494,7 @@ class Eyes {
 				this.nextBlink = this.clock + 0.14;
 			} else this.nextBlink = this.clock + rnd(e.blink[0], e.blink[1]);
 		}
-		return 0.06 + 0.94 * f;
+		return f;
 	}
 
 	frame(now) {
@@ -221,182 +531,40 @@ class Eyes {
 		const v = {};
 		for (const f of FIELDS) v[f] = clamp(this.springs[f].x, POSE[f][0], POSE[f][1]);
 		for (const f of COLOR_FIELDS) v[f] = clamp(this.springs[f].x, 0, 1);
-		this.draw(v, this.blink(dt), Math.sin((this.t * 2 * Math.PI) / 4.2) * 0.012);
-	}
-
-	draw(v, blink, breath) {
-		const c = this.ctx;
-		c.fillStyle = '#000';
-		c.fillRect(0, 0, SIZE, SIZE);
+		const breath = Math.sin((this.clock * 2 * Math.PI) / 4.2) * 0.012;
 		const sh = v.shake * LAYOUT.s;
-		const dx = sh > 0.1 ? rnd(-sh, sh) : 0;
-		const dy = sh > 0.1 ? rnd(-sh, sh) * 0.6 : 0;
-		const s = fit(v, LAYOUT.s, dx, dy);
-		for (const side of [-1, 1]) this.eye(v, side, blink, breath, dx, dy, s);
+		const f = {
+			v,
+			s: LAYOUT.s,
+			blink: this.blink(dt),
+			cx: SIZE / 2 + (sh > 0.1 ? rnd(-sh, sh) : 0),
+			cy: LAYOUT.cy + breath * 160 * LAYOUT.s + (sh > 0.1 ? rnd(-sh, sh) * 0.6 : 0),
+		};
+		fit(f);
+		this.draw(f, sh);
 	}
 
-	blob(color, x, y, w, h) {
-		if (w < 1 || h < 1) return;
-		const c = this.ctx;
-		c.fillStyle = color;
-		c.beginPath();
-		c.ellipse(x, y, w / 2, h / 2, 0, 0, 2 * Math.PI);
-		c.fill();
-	}
-
-	tri(color, pts) {
-		const c = this.ctx;
-		c.fillStyle = color;
-		c.beginPath();
-		c.moveTo(pts[0], pts[1]);
-		c.lineTo(pts[2], pts[3]);
-		c.lineTo(pts[4], pts[5]);
-		c.closePath();
-		c.fill();
-	}
-
-	stroke(color, width, x0, y0, x1, y1) {
-		const c = this.ctx;
-		c.strokeStyle = color;
-		c.lineWidth = Math.max(1, width);
-		c.lineCap = 'round';
-		c.beginPath();
-		c.moveTo(x0, y0);
-		c.lineTo(x1, y1);
-		c.stroke();
-	}
-
-	// Two circles on the upper sides of a square turned 45 degrees and its lower half, as on the pin.
-	heart(x, y, w, h) {
-		if (w < 3 || h < 3) return;
-		const dx = w / 2.414;
-		const dy = h / 2.207;
-		const y0 = y + 0.1035 * dy;
-		this.blob(C_HEART, x - dx / 2, y0 - dy / 2, dx * 1.414, dy * 1.414);
-		this.blob(C_HEART, x + dx / 2, y0 - dy / 2, dx * 1.414, dy * 1.414);
-		this.tri(C_HEART, [x - dx, y0, x + dx, y0, x, y0 + dy]);
-	}
-
-	star(x, y, size) {
-		if (size < 3) return;
-		const ro = size * 0.5;
-		const ri = size * 0.21;
-		for (let i = 0; i < 5; i++) {
-			const a0 = Math.PI * (-0.5 + 0.4 * i);
-			const a1 = a0 + Math.PI * 0.2;
-			const a2 = a0 - Math.PI * 0.2;
-			this.tri(C_STAR, [x + Math.cos(a0) * ro, y + Math.sin(a0) * ro, x + Math.cos(a1) * ri, y + Math.sin(a1) * ri, x + Math.cos(a2) * ri, y + Math.sin(a2) * ri]);
+	draw(f, shake) {
+		const data = this.image.data;
+		for (let i = 0; i < data.length; i += 4) {
+			data[i] = data[i + 1] = data[i + 2] = 0;
+			data[i + 3] = 255;
 		}
-		this.blob(C_STAR, x, y, ri * 2.1, ri * 2.1);
-	}
-
-	eye(v, side, blink, breath, dx, dy, s) {
-		const c = this.ctx;
-		const g = geom(v, side, s, dx, dy, blink, breath);
-		const k = g.k;
-		let w = g.w;
-		const fullH = g.fullH;
-		let h = g.h;
-		const wink = g.wink;
-		const ex = g.ex;
-		const ey = g.ey;
-		const color = `rgb(${Math.round(v.cr * 255)},${Math.round(v.cg * 255)},${Math.round(v.cb * 255)})`;
-
-		if (v.tear > 0.02 && v.tear < 0.98) {
-			const d = w * 0.2 * (0.5 + 0.5 * Math.min(1, v.tear * 4));
-			const tx = ex + side * w * 0.3;
-			const ty = ey + fullH * 0.3 + v.tear * fullH * 1.1;
-			const col = `rgba(${C_TEAR},${v.tear > 0.75 ? (1 - v.tear) / 0.25 : 1})`;
-			this.blob(col, tx, ty, d, d);
-			this.tri(col, [tx - d * 0.46, ty - d * 0.12, tx + d * 0.46, ty - d * 0.12, tx, ty - d * 1.05]);
+		const eyes = [geometry(f, -1), geometry(f, 1)];
+		for (const g of eyes) paintEye(g, data);
+		this.ctx.putImageData(this.image, 0, 0);
+		// The mark above the eyes, bobbing (shaking with the eyes when they shake).
+		const e = this.emotion;
+		if (e.mark) {
+			const top = Math.min(...eyes.map(g => g.ey - g.full_b));
+			const bob = shake > 0.1 ? rnd(-shake, shake) * 2 : Math.sin(this.clock * 3) * 6 * f.s;
+			const c = this.ctx;
+			c.font = '600 44px system-ui, sans-serif';
+			c.textAlign = 'center';
+			c.textBaseline = 'bottom';
+			c.fillStyle = e.markcolor ?? '#ffffff';
+			c.fillText(e.mark, f.cx + f.v.x * f.s, Math.max(30 + 44, top - 18 * f.s + bob));
 		}
-		if (v.ko > 0.02) {
-			const l = v.w * s * k * 0.36 * v.ko;
-			const t = Math.max(3, v.w * s * 0.13) * v.ko;
-			this.stroke(color, t, ex - l, ey - l, ex + l, ey + l);
-			this.stroke(color, t, ex - l, ey + l, ex + l, ey - l);
-		}
-		if (wink > 0.4) {
-			const cw = v.w * s * k * 0.42;
-			const ch = cw * 0.45;
-			const t = Math.max(3, v.w * s * 0.12);
-			c.globalAlpha = clamp((wink - 0.4) / 0.4, 0, 1);
-			this.stroke(color, t, ex - cw, ey + ch * 0.5, ex, ey - ch * 0.5);
-			this.stroke(color, t, ex, ey - ch * 0.5, ex + cw, ey + ch * 0.5);
-			c.globalAlpha = 1;
-		}
-		if (v.heart > 0.01) {
-			// The whole eye turns into a heart; the eye shrinks away inside it.
-			const hw = w * 1.1 * v.heart;
-			const hh = hw * 0.92 * (fullH > 1 ? h / fullH : 0);
-			this.heart(ex, ey, hw, hh);
-			if (v.shine > 0.02 && hw > 20) {
-				c.globalAlpha = (Math.min(1, v.shine * 1.6) * 220 * v.heart) / 255;
-				this.blob(color, ex - hw * 0.24, ey - hh * 0.22, hw * 0.16, hw * 0.128);
-				c.globalAlpha = 1;
-			}
-			w *= 1 - v.heart;
-			h *= 1 - v.heart;
-		}
-		if (w < 3 || h < 3) return;
-		const x1 = Math.floor(ex - w / 2);
-		const y1 = Math.floor(ey - h / 2);
-		const x2 = Math.ceil(ex + w / 2);
-		const y2 = Math.ceil(ey + h / 2);
-		const bw = x2 - x1;
-		const bh = y2 - y1;
-		c.fillStyle = color;
-		c.beginPath();
-		c.roundRect(x1, y1, bw, bh, (v.r * Math.min(w, h)) / 2);
-		c.fill();
-		c.save();
-		c.beginPath();
-		c.rect(x1, y1, bw + 1, bh + 1);
-		c.clip();
-		const pd = v.pupil * w;
-		if (pd > 2) {
-			let gx = v.gx;
-			let gy = v.gy;
-			const len = Math.hypot(gx, gy);
-			if (len > 1) {
-				gx /= len;
-				gy /= len;
-			}
-			const px = ex + gx * Math.max(0, w - pd) * 0.42;
-			const py = ey + gy * Math.max(0, fullH - pd) * 0.42;
-			const round = pd * clamp(1 - v.star, 0, 1);
-			this.blob('#000', px, py, round, round);
-			this.star(px, py, pd * 1.35 * v.star);
-			const shine = v.shine * clamp(1 - v.star * 1.5, 0, 1);
-			if (shine > 0.02 && pd > 8) {
-				c.globalAlpha = Math.min(1, shine * 1.6);
-				this.blob(color, px + pd * 0.18, py - pd * 0.2, pd * 0.34, pd * 0.34);
-				c.globalAlpha = 1;
-			}
-		}
-		c.fillStyle = '#000';
-		const top = y1 + v.top * h;
-		const slope = Math.tan((v.tilt * Math.PI) / 180) * -side;
-		const lx = x1 - 3;
-		const rx = x2 + 3;
-		const yl = top + slope * (lx - ex);
-		const yr = top + slope * (rx - ex);
-		if (yl > y1 || yr > y1) {
-			const sky = y1 - 6;
-			c.beginPath();
-			c.moveTo(lx, sky);
-			c.lineTo(rx, sky);
-			c.lineTo(rx, yr);
-			c.lineTo(lx, yl);
-			c.closePath();
-			c.fill();
-		}
-		if (v.bottom > 0.01) {
-			const lw = w * 1.5;
-			const lh = h * 1.2;
-			this.blob('#000', ex, y2 - v.bottom * h + lh / 2, lw, lh);
-		}
-		c.restore();
 	}
 }
 
@@ -486,6 +654,8 @@ function render() {
 	$('delanim').disabled = state.anim === 0;
 	$('name').value = e.name;
 	$('color').value = e.color;
+	$('mark').value = e.mark ?? '';
+	$('markcolor').value = e.markcolor ?? '#ffffff';
 	$('loop').value = A().loop;
 	$('bmin').value = e.blink[0];
 	$('bmax').value = e.blink[1];
@@ -584,6 +754,8 @@ function bind(id, apply) {
 
 bind('name', v => (state.current.name = v.trim().toLowerCase()));
 bind('color', v => (state.current.color = v));
+bind('mark', v => (state.current.mark = v.replace(/[^\x21-\x7e]/g, '').slice(0, 8)));
+bind('markcolor', v => (state.current.markcolor = v));
 bind('loop', v => {
 	const e = state.current;
 	A().loop = clamp(Number(v) || 0.2, Math.max(0.2, A().keys.at(-1).t), 60);
@@ -681,7 +853,7 @@ function freeName(base) {
 
 $('new').onclick = () => {
 	if (dirty() && !confirm('Discard the unsaved changes?')) return;
-	state.current = {v: 1, name: freeName('new'), color: '#ffffff', loop: 4, blink: [3, 6], wander: 0.3, bounce: 0.5, keys: [neutralKey(0)], more: []};
+	state.current = {v: 1, name: freeName('new'), color: '#ffffff', mark: '', markcolor: '#ffffff', loop: 4, blink: [3, 6], wander: 0.3, bounce: 0.5, keys: [neutralKey(0)], more: []};
 	state.saved = '';
 	state.saved_name = null;
 	state.key = 0;
