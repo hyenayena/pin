@@ -18,12 +18,18 @@ A paired pin answers questions and allows or denies tool calls as you do. `pin f
 The bridge follows the chat this process holds (chat's `currentChat()`): messages, the answer being written, tool activity, questions and permissions go to every online pin; messages and answers come back. A message sent while the chat answers waits (up to 3) until it is idle. The chat lives in yena's service (chat 0.7.37), so the pin shows the same chat as the windows. New chat on the pin, or a message when none is open, opens a fresh one there.
 
 ## Eyes and emotions
-The pin draws two eyes above everything it shows. An emotion is a loop of key poses (openness, size, roundness, brow
-tilt, upper and lower lids, gaze, pupil size, shine, spacing) and the color of the eyes (pupils are black); the pin glides between the poses and between emotions on
-critically damped springs, and adds blinks, small glances and breathing on its own.
-- Files: `<data>/emotions/<name>.json` (`.yena/pin/emotions/`), seeded with `calm`, `angry`, `sad` and `sleepy` the first time (an example nobody edited is updated with the module);
+The pin draws two cartoon eyes: big on its home, small above everything else. An emotion is a loop of key poses
+(openness, size, roundness, brow tilt, upper and lower lids, gaze, pupil size, shine, spacing, and the cartoon extras:
+a hop, one eye bigger, a wink drawn as ^, pupils as hearts or stars, X eyes, a tear running down, blush, shaking) and the
+color of the eyes (pupils are black); the pin springs between the poses and between emotions (`bounce` 0 settles
+softly, 1 overshoots and springs back) and adds blinks, small glances and breathing on its own. Hearts, stars, tears and
+blush keep their own colors.
+- Files: `<data>/emotions/<name>.json` (`.yena/pin/emotions/`). Examples: calm, happy, love, starstruck, surprised,
+  angry, sad, crying, sleepy, dizzy, wink, shy, scared, suspicious. Each is added once (one that comes with an update
+  appears; one you deleted stays deleted, listed in `.examples`) and one nobody edited is updated with the module;
   edit them by hand or on the page **`/pin/eyes`** (signed-in): live preview drawn the same way as on the pin, a
-  timeline of key poses, sliders, Save (online pins get it at once) and Play on pin.
+  timeline of key poses, sliders, Save (online pins get it at once) and Play on pin. The extras need yenapin 0.2.4;
+  older firmware ignores them.
 - A pin gets every emotion when it comes online; the one picked on the pin (Settings → Emotions) stays its choice.
 - At most 16 emotions and 12 key poses each; names are `[a-z][a-z0-9-]{0,23}`; numbers are clamped to their ranges.
 

@@ -1,0 +1,15 @@
+{
+	"v": 1,
+	"name": "surprised",
+	"color": "#ffffff",
+	"loop": 3,
+	"blink": [5, 9],
+	"wander": 0.1,
+	"bounce": 0.9,
+	"keys": [
+		{"t": 0, "ease": "smooth", "open": 1, "w": 96, "h": 104, "r": 1, "tilt": 0, "top": 0, "bottom": 0, "gx": 0, "gy": 0, "shine": 1, "gap": 176, "pupil": 0.45, "y": 0, "asym": 0, "wink": 0, "heart": 0, "star": 0, "ko": 0, "tear": 0, "blush": 0, "shake": 0},
+		{"t": 0.12, "ease": "smooth", "open": 1, "w": 142, "h": 168, "r": 1, "tilt": 0, "top": 0, "bottom": 0, "gx": 0, "gy": 0, "shine": 1, "gap": 176, "pupil": 0.24, "y": -16, "asym": 0, "wink": 0, "heart": 0, "star": 0, "ko": 0, "tear": 0, "blush": 0, "shake": 0},
+		{"t": 2.4, "ease": "smooth", "open": 1, "w": 138, "h": 162, "r": 1, "tilt": 0, "top": 0, "bottom": 0, "gx": 0, "gy": 0, "shine": 1, "gap": 176, "pupil": 0.26, "y": -12, "asym": 0, "wink": 0, "heart": 0, "star": 0, "ko": 0, "tear": 0, "blush": 0, "shake": 0},
+		{"t": 3, "ease": "smooth", "open": 1, "w": 140, "h": 166, "r": 1, "tilt": 0, "top": 0, "bottom": 0, "gx": 0, "gy": 0, "shine": 1, "gap": 176, "pupil": 0.25, "y": -14, "asym": 0, "wink": 0, "heart": 0, "star": 0, "ko": 0, "tear": 0, "blush": 0, "shake": 0}
+	]
+}

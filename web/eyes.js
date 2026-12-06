@@ -1,28 +1,45 @@
 'use strict';
-// The pin's eyes, drawn the way yenapin's eyes.c draws them: key poses over a loop, every number on a critically
-// damped spring, blinks, small glances and breathing on top. Keep the two in step.
+// The pin's eyes, drawn the way yenapin's eyes.c draws them: key poses over a loop, every number on a damped spring
+// (bouncy as the emotion asks), blinks, small glances and breathing on top. Keep the two in step.
 
 const POSE = {
 	open: [0, 1, 1, 0.01],
-	w: [24, 150, 92, 1],
-	h: [24, 160, 104, 1],
+	w: [24, 170, 92, 1],
+	h: [16, 190, 104, 1],
 	r: [0, 1, 0.9, 0.01],
-	tilt: [-40, 40, 0, 1],
-	top: [0, 0.9, 0, 0.01],
-	bottom: [0, 0.9, 0, 0.01],
+	tilt: [-45, 45, 0, 1],
+	top: [0, 0.95, 0, 0.01],
+	bottom: [0, 0.95, 0, 0.01],
 	gx: [-1, 1, 0, 0.01],
 	gy: [-1, 1, 0, 0.01],
 	shine: [0, 1, 0.8, 0.01],
-	gap: [70, 240, 150, 1],
+	gap: [60, 260, 150, 1],
 	pupil: [0, 0.9, 0.5, 0.01],
+	y: [-60, 60, 0, 1],
+	asym: [-1, 1, 0, 0.01],
+	wink: [-1, 1, 0, 0.01],
+	heart: [0, 1, 0, 0.01],
+	star: [0, 1, 0, 0.01],
+	ko: [0, 1, 0, 0.01],
+	tear: [0, 1, 0, 0.01],
+	blush: [0, 1, 0, 0.01],
+	shake: [0, 12, 0, 0.1],
 };
-const LABELS = {open: 'Open', w: 'Width', h: 'Height', r: 'Round', tilt: 'Brow', top: 'Upper lid', bottom: 'Lower lid', gx: 'Look ←→', gy: 'Look ↑↓', shine: 'Shine', gap: 'Spacing', pupil: 'Pupil'};
+const LABELS = {
+	open: 'Open', w: 'Width', h: 'Height', r: 'Round', tilt: 'Brow', top: 'Upper lid', bottom: 'Lower lid', gx: 'Look ←→',
+	gy: 'Look ↑↓', shine: 'Shine', gap: 'Spacing', pupil: 'Pupil', y: 'Up / down', asym: 'Lopsided', wink: 'Wink L / R',
+	heart: 'Hearts', star: 'Stars', ko: 'Knocked out', tear: 'Tear', blush: 'Blush', shake: 'Shake',
+};
 const FIELDS = Object.keys(POSE);
 const COLOR_FIELDS = ['cr', 'cg', 'cb'];
 const GAZE_X = 12;
 const GAZE_Y = 8;
 const SIZE = 466;
-const LAYOUT = {cy: 98, s: 0.92};
+const LAYOUT = {cy: 225, s: 1.5}; // the pin's home
+const C_HEART = '#ff3d6e';
+const C_STAR = '#ffc93c';
+const C_TEAR = '110,198,255';
+const C_BLUSH = '255,92,138';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -61,12 +78,15 @@ function sample(e, t) {
 	return out;
 }
 
-function spring(s, target, omega, dt) {
-	const x = s.x - target;
-	const e = Math.exp(-omega * dt);
-	const tmp = (s.v + omega * x) * dt;
-	s.x = target + (x + tmp) * e;
-	s.v = (s.v - omega * tmp) * e;
+// A damped spring in small fixed steps; zeta 1 settles without overshoot, below 1 it springs past and back.
+function spring(s, target, omega, zeta, dt) {
+	const step = 0.004;
+	while (dt > 0) {
+		const h = Math.min(dt, step);
+		s.v += (-2 * zeta * omega * s.v - omega * omega * (s.x - target)) * h;
+		s.x += s.v * h;
+		dt -= h;
+	}
 }
 
 class Eyes {
@@ -143,9 +163,16 @@ class Eyes {
 			this.nextGlance = this.clock + rnd(1.2, 4);
 		}
 		const goal = {...target, gx: target.gx + (this.hold ? 0 : this.jx), gy: target.gy + (this.hold ? 0 : this.jy)};
+		const bounce = e.bounce ?? 0;
+		const zeta = 1 - 0.75 * bounce;
 		for (const f of [...FIELDS, ...COLOR_FIELDS]) {
-			const omega = COLOR_FIELDS.includes(f) ? 4.5 : f === 'gx' || f === 'gy' ? 20 : 8;
-			spring(this.springs[f], goal[f], omega, dt);
+			const sp = this.springs[f];
+			if (f === 'tear' || f === 'shake') {
+				sp.x = goal[f];
+				sp.v = 0;
+			} else if (COLOR_FIELDS.includes(f)) spring(sp, goal[f], 4.5, 1, dt);
+			else if (f === 'gx' || f === 'gy') spring(sp, goal[f], 20, Math.max(0.6, zeta), dt);
+			else spring(sp, goal[f], bounce > 0 ? 11 : 8, zeta, dt);
 		}
 		const v = {};
 		for (const f of FIELDS) v[f] = clamp(this.springs[f].x, POSE[f][0], POSE[f][1]);
@@ -157,24 +184,109 @@ class Eyes {
 		const c = this.ctx;
 		c.fillStyle = '#000';
 		c.fillRect(0, 0, SIZE, SIZE);
-		for (const side of [-1, 1]) this.eye(v, side, blink, breath);
+		const sh = v.shake * LAYOUT.s;
+		const dx = sh > 0.1 ? rnd(-sh, sh) : 0;
+		const dy = sh > 0.1 ? rnd(-sh, sh) * 0.6 : 0;
+		for (const side of [-1, 1]) this.eye(v, side, blink, breath, dx, dy);
 	}
 
-	eye(v, side, blink, breath) {
+	blob(color, x, y, w, h) {
+		if (w < 1 || h < 1) return;
+		const c = this.ctx;
+		c.fillStyle = color;
+		c.beginPath();
+		c.ellipse(x, y, w / 2, h / 2, 0, 0, 2 * Math.PI);
+		c.fill();
+	}
+
+	tri(color, pts) {
+		const c = this.ctx;
+		c.fillStyle = color;
+		c.beginPath();
+		c.moveTo(pts[0], pts[1]);
+		c.lineTo(pts[2], pts[3]);
+		c.lineTo(pts[4], pts[5]);
+		c.closePath();
+		c.fill();
+	}
+
+	stroke(color, width, x0, y0, x1, y1) {
+		const c = this.ctx;
+		c.strokeStyle = color;
+		c.lineWidth = Math.max(1, width);
+		c.lineCap = 'round';
+		c.beginPath();
+		c.moveTo(x0, y0);
+		c.lineTo(x1, y1);
+		c.stroke();
+	}
+
+	heart(x, y, size) {
+		if (size < 3) return;
+		this.blob(C_HEART, x - size * 0.24, y - size * 0.12, size * 0.54, size * 0.54);
+		this.blob(C_HEART, x + size * 0.24, y - size * 0.12, size * 0.54, size * 0.54);
+		this.tri(C_HEART, [x - size * 0.49, y - size * 0.04, x + size * 0.49, y - size * 0.04, x, y + size * 0.5]);
+	}
+
+	star(x, y, size) {
+		if (size < 3) return;
+		const ro = size * 0.5;
+		const ri = size * 0.21;
+		for (let i = 0; i < 5; i++) {
+			const a0 = Math.PI * (-0.5 + 0.4 * i);
+			const a1 = a0 + Math.PI * 0.2;
+			const a2 = a0 - Math.PI * 0.2;
+			this.tri(C_STAR, [x + Math.cos(a0) * ro, y + Math.sin(a0) * ro, x + Math.cos(a1) * ri, y + Math.sin(a1) * ri, x + Math.cos(a2) * ri, y + Math.sin(a2) * ri]);
+		}
+		this.blob(C_STAR, x, y, ri * 2.1, ri * 2.1);
+	}
+
+	eye(v, side, blink, breath, dx, dy) {
 		const c = this.ctx;
 		const s = LAYOUT.s;
-		const w = v.w * s * (1 + breath * 0.5);
-		const h = v.h * s * v.open * blink * (1 + breath);
+		const k = 1 + side * v.asym * 0.3;
+		const wink = Math.max(0, side < 0 ? -v.wink : v.wink);
+		const w = v.w * s * k * (1 + breath * 0.5);
+		const fullH = v.h * s * k * v.open;
+		const h = fullH * blink * (1 - wink) * (1 - v.ko) * (1 + breath);
+		const ex = SIZE / 2 + dx + side * v.gap * s * 0.5 + v.gx * GAZE_X * s;
+		const ey = LAYOUT.cy + dy + v.y * s + v.gy * GAZE_Y * s;
+		const color = `rgb(${Math.round(v.cr * 255)},${Math.round(v.cg * 255)},${Math.round(v.cb * 255)})`;
+
+		if (v.blush > 0.01) {
+			const bw = v.w * s * k * 0.8;
+			this.blob(`rgba(${C_BLUSH},${(Math.min(1, v.blush * 1.3) * 220) / 255})`, ex + side * bw * 0.2, ey + fullH * 0.6, bw, bw * 0.36);
+		}
+		if (v.tear > 0.02 && v.tear < 0.98) {
+			const d = w * 0.2 * (0.5 + 0.5 * Math.min(1, v.tear * 4));
+			const tx = ex + side * w * 0.3;
+			const ty = ey + fullH * 0.3 + v.tear * fullH * 1.1;
+			const col = `rgba(${C_TEAR},${v.tear > 0.75 ? (1 - v.tear) / 0.25 : 1})`;
+			this.blob(col, tx, ty, d, d);
+			this.tri(col, [tx - d * 0.46, ty - d * 0.12, tx + d * 0.46, ty - d * 0.12, tx, ty - d * 1.05]);
+		}
+		if (v.ko > 0.02) {
+			const l = v.w * s * k * 0.36 * v.ko;
+			const t = Math.max(3, v.w * s * 0.13) * v.ko;
+			this.stroke(color, t, ex - l, ey - l, ex + l, ey + l);
+			this.stroke(color, t, ex - l, ey + l, ex + l, ey - l);
+		}
+		if (wink > 0.4) {
+			const cw = v.w * s * k * 0.42;
+			const ch = cw * 0.45;
+			const t = Math.max(3, v.w * s * 0.12);
+			c.globalAlpha = clamp((wink - 0.4) / 0.4, 0, 1);
+			this.stroke(color, t, ex - cw, ey + ch * 0.5, ex, ey - ch * 0.5);
+			this.stroke(color, t, ex, ey - ch * 0.5, ex + cw, ey + ch * 0.5);
+			c.globalAlpha = 1;
+		}
 		if (w < 1 || h < 1) return;
-		const ex = SIZE / 2 + side * v.gap * s * 0.5 + v.gx * GAZE_X * s;
-		const ey = LAYOUT.cy + v.gy * GAZE_Y * s;
 		const x1 = Math.floor(ex - w / 2);
 		const y1 = Math.floor(ey - h / 2);
 		const x2 = Math.ceil(ex + w / 2);
 		const y2 = Math.ceil(ey + h / 2);
 		const bw = x2 - x1;
 		const bh = y2 - y1;
-		const color = `rgb(${Math.round(v.cr * 255)},${Math.round(v.cg * 255)},${Math.round(v.cb * 255)})`;
 		c.fillStyle = color;
 		c.beginPath();
 		c.roundRect(x1, y1, bw, bh, (v.r * Math.min(w, h)) / 2);
@@ -185,7 +297,6 @@ class Eyes {
 		c.clip();
 		const pd = v.pupil * w;
 		if (pd > 2) {
-			const fullH = v.h * s * v.open;
 			let gx = v.gx;
 			let gy = v.gy;
 			const len = Math.hypot(gx, gy);
@@ -195,16 +306,14 @@ class Eyes {
 			}
 			const px = ex + gx * Math.max(0, w - pd) * 0.42;
 			const py = ey + gy * Math.max(0, fullH - pd) * 0.42;
-			c.fillStyle = '#000';
-			c.beginPath();
-			c.arc(px, py, pd / 2, 0, 2 * Math.PI);
-			c.fill();
-			if (v.shine > 0.02 && pd > 8) {
-				c.globalAlpha = Math.min(1, v.shine * 1.6);
-				c.fillStyle = color;
-				c.beginPath();
-				c.arc(px + pd * 0.18, py - pd * 0.2, (pd * 0.34) / 2, 0, 2 * Math.PI);
-				c.fill();
+			const round = pd * clamp(1 - v.heart - v.star, 0, 1);
+			this.blob('#000', px, py, round, round);
+			this.heart(px, py, pd * 1.25 * v.heart);
+			this.star(px, py, pd * 1.35 * v.star);
+			const shine = v.shine * clamp(1 - v.star * 1.5, 0, 1);
+			if (shine > 0.02 && pd > 8) {
+				c.globalAlpha = Math.min(1, shine * 1.6);
+				this.blob(color, px + pd * 0.18, py - pd * 0.2, pd * 0.34, pd * 0.34);
 				c.globalAlpha = 1;
 			}
 		}
@@ -228,10 +337,7 @@ class Eyes {
 		if (v.bottom > 0.01) {
 			const lw = w * 1.5;
 			const lh = h * 1.2;
-			const ly = y2 - v.bottom * h;
-			c.beginPath();
-			c.roundRect(ex - lw / 2, ly, lw, lh, Math.min(lw, lh) / 2);
-			c.fill();
+			this.blob('#000', ex, y2 - v.bottom * h + lh / 2, lw, lh);
 		}
 		c.restore();
 	}
@@ -305,6 +411,7 @@ function render() {
 	$('bmin').value = e.blink[0];
 	$('bmax').value = e.blink[1];
 	$('wander').value = e.wander;
+	$('bounce').value = e.bounce ?? 0;
 	$('ease').value = e.keys[state.key]?.ease ?? 'smooth';
 	$('delkey').disabled = e.keys.length < 2;
 	renderTrack();
@@ -406,6 +513,7 @@ bind('loop', v => {
 bind('bmin', v => (state.current.blink[0] = clamp(Number(v) || 0, 0, 60)));
 bind('bmax', v => (state.current.blink[1] = clamp(Number(v) || 0, 0, 60)));
 bind('wander', v => (state.current.wander = Number(v)));
+bind('bounce', v => (state.current.bounce = Number(v)));
 $('ease').onchange = () => {
 	if (!state.current) return;
 	state.current.keys[state.key].ease = $('ease').value;
@@ -457,7 +565,7 @@ function freeName(base) {
 
 $('new').onclick = () => {
 	if (dirty() && !confirm('Discard the unsaved changes?')) return;
-	state.current = {v: 1, name: freeName('new'), color: '#ffffff', loop: 4, blink: [3, 6], wander: 0.3, keys: [neutralKey(0)]};
+	state.current = {v: 1, name: freeName('new'), color: '#ffffff', loop: 4, blink: [3, 6], wander: 0.3, bounce: 0.5, keys: [neutralKey(0)]};
 	state.saved = '';
 	state.saved_name = null;
 	state.key = 0;

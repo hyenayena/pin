@@ -11,22 +11,33 @@ import {fileURLToPath} from 'node:url';
 
 export const POSE = {
 	open: [0, 1, 1],
-	w: [24, 150, 92],
-	h: [24, 160, 104],
+	w: [24, 170, 92],
+	h: [16, 190, 104],
 	r: [0, 1, 0.9],
-	tilt: [-40, 40, 0],
-	top: [0, 0.9, 0],
-	bottom: [0, 0.9, 0],
+	tilt: [-45, 45, 0],
+	top: [0, 0.95, 0],
+	bottom: [0, 0.95, 0],
 	gx: [-1, 1, 0],
 	gy: [-1, 1, 0],
 	shine: [0, 1, 0.8],
-	gap: [70, 240, 150],
+	gap: [60, 260, 150],
 	pupil: [0, 0.9, 0.5],
+	/* cartoon extras: the pair hops (y), one eye bigger (asym), a wink (-1 left, 1 right), the pupils as hearts or
+	 * stars, X eyes (ko), a tear running down (0→1 over a key span), blush, shaking in pixels */
+	y: [-60, 60, 0],
+	asym: [-1, 1, 0],
+	wink: [-1, 1, 0],
+	heart: [0, 1, 0],
+	star: [0, 1, 0],
+	ko: [0, 1, 0],
+	tear: [0, 1, 0],
+	blush: [0, 1, 0],
+	shake: [0, 12, 0],
 } as const satisfies Record<string, readonly [number, number, number]>;
 
 export type PoseField = keyof typeof POSE;
 export type Key = {t: number; ease: 'smooth' | 'linear'} & Record<PoseField, number>;
-export type Emotion = {v: 1; name: string; color: string; loop: number; blink: [number, number]; wander: number; keys: Key[]};
+export type Emotion = {v: 1; name: string; color: string; loop: number; blink: [number, number]; wander: number; bounce: number; keys: Key[]};
 
 export const EMOTION_NAME = /^[a-z][a-z0-9-]{0,23}$/;
 export const EMOTION_LIMITS = {emotions: 16, keys: 12, fileBytes: 16 * 1024} as const;
@@ -65,7 +76,7 @@ export function readEmotion(raw: unknown): Emotion {
 		for (const [f, [lo, hi, def]] of Object.entries(POSE) as [PoseField, readonly [number, number, number]][]) key[f] = n(kr[f], lo, hi, def);
 		return key;
 	});
-	return {v: 1, name, color, loop, blink: [bmin, bmax], wander: n(o['wander'], 0, 1, 0.3), keys};
+	return {v: 1, name, color, loop, blink: [bmin, bmax], wander: n(o['wander'], 0, 1, 0.3), bounce: n(o['bounce'], 0, 1, 0), keys};
 }
 
 const BUNDLED = fileURLToPath(new URL('../emotions/', import.meta.url));
@@ -78,7 +89,15 @@ const OLD_EXAMPLES = new Set([
 	'87aacb207c28018841e7aed9491a9609a9ccff7a56c8819ce0eccd5b0d800768',
 	'ecceb093c9e4d6521b1d23034e096ecac6977e11d64bf606a464b4aacbfbb382',
 	'd9bdcd62b85b45871058bdfe3f0f9ea3988431c3a26f808ff67acd0419d2e123',
+	'16dd2f64e20cfd1cd28579b49b8b01627bf0fc5d0393c71eb6cd75b828796599',
+	'71cea200db28895259efe62f8efb86fab15f649281a086c8f1a73ba54435061f',
+	'16891cab9d1b9831db75d930d25093a41b579ed1274391b38950076bc8ffc4d0',
+	'685cb84a5cbca330ea621047541fea2e5030b6df3f3d51f8438127fd70375274',
 ]);
+/** Examples already offered once, so one the user deleted does not come back. A folder from before this list had
+ * these four. */
+const SEEDED = '.examples';
+const FIRST_EXAMPLES = ['angry.json', 'calm.json', 'sad.json', 'sleepy.json'];
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
 export class Emotions {
@@ -91,24 +110,36 @@ export class Emotions {
 		this.#bundled = bundled;
 	}
 
-	/** The folder is created with the examples the first time; after that it is the user's (an example nobody edited is
-	 * brought up to date). */
+	/** The folder is the user's; each example is added once (a new one arrives with an update, one the user deleted
+	 * stays deleted) and one nobody edited is brought up to date. */
 	#init(): Promise<void> {
 		this.#ready ??= (async () => {
-			const fresh = await readdir(this.#dir).then(
-				() => false,
+			const existed = await readdir(this.#dir).then(
 				() => true,
+				() => false,
 			);
-			if (fresh) await mkdir(this.#dir, {recursive: true, mode: 0o700});
+			await mkdir(this.#dir, {recursive: true, mode: 0o700});
+			const seededFile = path.join(this.#dir, SEEDED);
+			const seeded = new Set<string>(
+				await readFile(seededFile, 'utf8').then(
+					t => (JSON.parse(t) as unknown[]).filter((x): x is string => typeof x === 'string'),
+					() => (existed ? FIRST_EXAMPLES : []),
+				),
+			);
+			let changed = false;
 			for (const f of await readdir(this.#bundled).catch(() => [] as string[])) {
 				if (!f.endsWith('.json')) continue;
 				const target = path.join(this.#dir, f);
-				if (!fresh) {
-					const now = await readFile(target).catch(() => undefined);
-					if (!now || !OLD_EXAMPLES.has(sha256(now))) continue;
+				const now = await readFile(target).catch(() => undefined);
+				const stale = now !== undefined && OLD_EXAMPLES.has(sha256(now));
+				const first = now === undefined && !seeded.has(f);
+				if (stale || first) await writeFile(target, await readFile(path.join(this.#bundled, f)), {mode: 0o600});
+				if (!seeded.has(f)) {
+					seeded.add(f);
+					changed = true;
 				}
-				await writeFile(target, await readFile(path.join(this.#bundled, f)), {mode: 0o600});
 			}
+			if (changed) await writeFile(seededFile, `${JSON.stringify([...seeded].sort())}\n`, {mode: 0o600});
 		})();
 		return this.#ready;
 	}

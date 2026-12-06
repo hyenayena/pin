@@ -11,11 +11,14 @@ test('the bundled examples read and seed an empty folder once', async () => {
 	const dir = await tmp();
 	const store = new Emotions(dir);
 	const {emotions, broken} = await store.list();
-	assert.deepEqual(emotions.map(e => e.name).sort(), ['angry', 'calm', 'sad', 'sleepy']);
+	const names = emotions.map(e => e.name).sort();
+	assert.ok(['angry', 'calm', 'happy', 'love', 'sad', 'sleepy', 'starstruck', 'wink'].every(n => names.includes(n)), names.join());
+	assert.ok(names.length <= 16);
 	assert.deepEqual(broken, []);
 	await store.remove('sad');
 	const again = await new Emotions(dir).list();
-	assert.deepEqual(again.emotions.map(e => e.name).sort(), ['angry', 'calm', 'sleepy'], 'a deleted example does not come back');
+	assert.equal(again.emotions.some(e => e.name === 'sad'), false, 'a deleted example does not come back');
+	assert.equal(again.emotions.length, names.length - 1);
 });
 
 test('an emotion is checked and clamped', () => {
@@ -28,7 +31,9 @@ test('an emotion is checked and clamped', () => {
 	const e = readEmotion({name: 'ok', loop: 2, blink: [5, 1], keys: [{t: 9, open: 7, tilt: -90, gx: 'x'}]});
 	assert.equal(e.keys[0]?.t, 2);
 	assert.equal(e.keys[0]?.open, 1);
-	assert.equal(e.keys[0]?.tilt, -40);
+	assert.equal(e.keys[0]?.tilt, -45);
+	assert.equal(e.keys[0]?.heart, 0);
+	assert.equal(e.bounce, 0);
 	assert.equal(e.keys[0]?.gx, 0);
 	assert.deepEqual(e.blink, [5, 5]);
 	assert.equal(e.color, '#ffffff');
@@ -58,8 +63,9 @@ test('an example nobody edited is brought up to date, an edited one stays', asyn
 	await writeFile(path.join(dir, 'emotions', 'calm.json'), await old('calm'));
 	await writeFile(path.join(dir, 'emotions', 'sad.json'), (await old('sad')).replace('"loop": 5', '"loop": 7'));
 	const {emotions} = await new Emotions(dir).list();
-	assert.equal(emotions.find(e => e.name === 'calm')?.keys[0]?.pupil, 0.5);
-	assert.equal(emotions.find(e => e.name === 'calm')?.keys[0]?.w, 92);
+	const bundled = JSON.parse(await readFile(path.join(import.meta.dirname, '..', 'emotions', 'calm.json'), 'utf8'));
+	assert.equal(emotions.find(e => e.name === 'calm')?.keys[0]?.w, bundled.keys[0].w);
+	assert.ok(emotions.some(e => e.name === 'love'), 'a new example arrives with an update');
 	assert.equal(emotions.find(e => e.name === 'sad')?.loop, 7);
 	assert.equal(emotions.find(e => e.name === 'sad')?.keys[0]?.r, 0.5);
 	assert.equal(emotions.some(e => e.name === 'angry'), false, 'a deleted example does not come back');
