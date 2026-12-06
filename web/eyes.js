@@ -146,6 +146,15 @@ function geometry(f, side) {
 	const sr = Math.sin(g.rot);
 	g.pu = cr * ox + sr * oy;
 	g.pv = -sr * ox + cr * oy;
+	// The pupil never sinks into the lower lid, wherever the eyes look.
+	if (g.bottom > 0.01 && g.full_b > 1) {
+		const rx = 1.5 * g.a;
+		const ry = 1.2 * g.full_b;
+		const x = g.pu / rx;
+		const lid = g.full_b - g.bottom * 2 * g.full_b + ry - ry * Math.sqrt(Math.max(0, 1 - x * x));
+		const lowest = lid - g.pry * 1.15;
+		if (g.pv > lowest) g.pv = Math.max(lowest, -g.full_b);
+	}
 	g.shine = v.shine;
 	g.heart = v.heart;
 	g.star = v.star;
