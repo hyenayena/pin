@@ -285,7 +285,7 @@ function prepare(g) {
 		const r = g.a * 0.2 * (0.5 + 0.5 * Math.min(1, g.tear * 4));
 		s.tear = {x: g.tear_x, y: g.ey + fb * 0.6 + g.tear * fb * 2.2, r, opa: g.tear > 0.75 ? (1 - g.tear) / 0.25 : 1, ik: 1 / (0.7 * r)};
 	}
-	if (g.wet > 0.01 && g.full_b > 1) s.wet = {v0: g.full_b * (1 - 0.7 * g.wet), ia: 1 / (g.full_b * 0.4)};
+	if (g.wet > 0.01 && g.full_b > 1) s.wet = g.full_b * (1 - 0.6 * g.wet); // the water line
 	if (g.veins > 0.01) {
 		const V = [[-0.97, -0.12, -0.6, -0.02], [-0.6, -0.02, -0.42, 0.16], [0.95, 0.28, 0.58, 0.16]];
 		s.veins = V.map(([x0, y0, x1, y1]) => {
@@ -349,13 +349,7 @@ function shade(s, X, Y, out) {
 		if (cb > 0) {
 			const k = [...g.tint];
 			if (s.veins) for (const [ax, ay, bx, by, ibb] of s.veins) mix(k, C_VEIN, edge(sdSeg(u, v, ax, ay, bx, by, ibb) - s.vein_w) * g.veins * 0.85);
-			if (s.wet) {
-				// a ramp, not an edge: a square is one colour only away from it
-				const w0 = s.wet.v0;
-				const w1 = w0 + 1 / s.wet.ia;
-				n = Math.min(n, v < w0 ? w0 - v : v > w1 ? v - w1 : 0);
-				mix(k, C_WATER, clamp01((v - w0) * s.wet.ia) * 0.8 * g.wet);
-			}
+			if (s.wet !== undefined) mix(k, C_WATER, edge(s.wet - v) * 0.6 * g.wet);
 			const pu = u - g.pu;
 			const pv = v - g.pv;
 			if (s.pupil) mix(k, C_PUPIL, edge(sdEllipse(pu, pv, s.pupil.irx, s.pupil.iry, s.pupil.rmin)));
@@ -389,19 +383,29 @@ function shade(s, X, Y, out) {
 function bounds(g) {
 	const c = Math.abs(Math.cos(g.rot));
 	const s = Math.abs(Math.sin(g.rot));
-	let A = Math.max(g.a * (1 + 0.5 * Math.abs(g.taper)), g.a * 1.21 * g.heart);
+	let A = Math.max(g.a * (1 + 0.5 * Math.abs(g.taper)), g.a * 1.1 * g.heart);
 	let B = Math.max(g.full_b, g.a * 1.1 * g.heart * 0.6);
-	A = Math.max(A, g.mark_len + g.mark_w) + 2;
-	B = Math.max(B, g.mark_len + g.mark_w) + 2;
+	if (g.ko > 0.02) {
+		A = Math.max(A, g.mark_len * g.ko + g.mark_w);
+		B = Math.max(B, g.mark_len * g.ko + g.mark_w);
+	}
+	if (g.wink > 0.4) {
+		A = Math.max(A, g.mark_len + g.mark_w);
+		B = Math.max(B, g.mark_len * 0.23 + g.mark_w);
+	}
+	A += 2;
+	B += 2;
 	let x1 = g.ex - (c * A + s * B);
 	let x2 = g.ex + (c * A + s * B);
-	const y1 = g.ey - (s * A + c * B);
+	let y1 = g.ey - (s * A + c * B);
 	let y2 = g.ey + (s * A + c * B);
 	if (g.tear > 0.02 && g.tear < 0.98) {
 		const tr = g.a * 0.2;
+		const ty = g.ey + g.full_b * 0.6 + g.tear * g.full_b * 2.2;
 		x1 = Math.min(x1, g.tear_x - tr - 2);
 		x2 = Math.max(x2, g.tear_x + tr + 2);
-		y2 = Math.max(y2, g.ey + g.full_b * 2.8 + tr + 2);
+		y1 = Math.min(y1, ty - 1.45 * tr - 2);
+		y2 = Math.max(y2, ty + tr + 2);
 	}
 	return [Math.max(0, Math.floor(x1)), Math.max(0, Math.floor(y1)), Math.min(SIZE - 1, Math.ceil(x2)), Math.min(SIZE - 1, Math.ceil(y2))];
 }
