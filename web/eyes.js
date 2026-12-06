@@ -15,20 +15,20 @@ const POSE = {
 	shine: [0, 1, 0.8, 0.01],
 	gap: [60, 260, 150, 1],
 	pupil: [0, 0.9, 0.5, 0.01],
-	y: [-60, 60, 0, 1],
+	y: [-80, 80, 0, 1],
+	x: [-80, 80, 0, 1],
 	asym: [-1, 1, 0, 0.01],
 	wink: [-1, 1, 0, 0.01],
 	heart: [0, 1, 0, 0.01],
 	star: [0, 1, 0, 0.01],
 	ko: [0, 1, 0, 0.01],
 	tear: [0, 1, 0, 0.01],
-	blush: [0, 1, 0, 0.01],
 	shake: [0, 12, 0, 0.1],
 };
 const LABELS = {
 	open: 'Open', w: 'Width', h: 'Height', r: 'Round', tilt: 'Brow', top: 'Upper lid', bottom: 'Lower lid', gx: 'Look ←→',
-	gy: 'Look ↑↓', shine: 'Shine', gap: 'Spacing', pupil: 'Pupil', y: 'Up / down', asym: 'Lopsided', wink: 'Wink L / R',
-	heart: 'Hearts', star: 'Stars', ko: 'Knocked out', tear: 'Tear', blush: 'Blush', shake: 'Shake',
+	gy: 'Look ↑↓', shine: 'Shine', gap: 'Spacing', pupil: 'Pupil', y: 'Move ↑↓', x: 'Move ←→', asym: 'Lopsided', wink: 'Wink L / R',
+	heart: 'Heart eyes', star: 'Stars', ko: 'Knocked out', tear: 'Tear', shake: 'Shake',
 };
 const FIELDS = Object.keys(POSE);
 const COLOR_FIELDS = ['cr', 'cg', 'cb'];
@@ -39,7 +39,6 @@ const LAYOUT = {cy: 225, s: 1.5}; // the pin's home
 const C_HEART = '#ff3d6e';
 const C_STAR = '#ffc93c';
 const C_TEAR = '110,198,255';
-const C_BLUSH = '255,92,138';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -89,6 +88,40 @@ function spring(s, target, omega, zeta, dt) {
 	}
 }
 
+// One eye's size and centre, as eyes.c's eye_of().
+function geom(v, side, s, dx, dy, blink, breath) {
+	const k = 1 + side * v.asym * 0.3;
+	const wink = Math.max(0, side < 0 ? -v.wink : v.wink);
+	const w = v.w * s * k * (1 + breath * 0.5);
+	const fullH = v.h * s * k * v.open;
+	const h = fullH * blink * (1 - wink) * (1 - v.ko) * (1 + breath);
+	const ex = SIZE / 2 + dx + v.x * s + side * v.gap * s * 0.5 + v.gx * GAZE_X * s;
+	const ey = LAYOUT.cy + dy + v.y * s + v.gy * GAZE_Y * s;
+	return {k, wink, w, fullH, h, ex, ey};
+}
+
+// The scale at which the pair fits inside the round screen, as eyes.c's fit().
+const FIT_R = SIZE / 2 - 8;
+function fit(v, s, dx, dy) {
+	const reach = sc => {
+		let far = 0;
+		for (const side of [-1, 1]) {
+			const g = geom(v, side, sc, dx, dy, 1, 0);
+			const hw = g.w * (v.heart > 0.01 ? 0.55 : 0.5);
+			const hh = Math.max(g.fullH, g.w * v.heart) * 0.5;
+			const rr = v.r * Math.min(hw, hh) * 0.293;
+			far = Math.max(far, Math.hypot(Math.abs(g.ex - SIZE / 2) + hw - rr, Math.abs(g.ey - SIZE / 2) + hh - rr));
+		}
+		return far;
+	};
+	for (let i = 0; i < 6; i++) {
+		const d = reach(s);
+		if (d <= FIT_R) break;
+		s *= clamp(FIT_R / d, 0.7, 0.999);
+	}
+	return s;
+}
+
 class Eyes {
 	constructor(canvas) {
 		this.ctx = canvas.getContext('2d');
@@ -112,10 +145,15 @@ class Eyes {
 		requestAnimationFrame(loop);
 	}
 
+	// Plays an emotion's animations in a random order, one loop each (like the pin); a single one just loops.
 	play(e, restart = true) {
 		const first = !this.emotion;
 		this.emotion = e;
-		if (restart) this.t = 0;
+		this.anims = [e, ...(e.more ?? []).map(a => ({...e, loop: a.loop, keys: a.keys}))];
+		if (restart || this.ai >= this.anims.length) {
+			this.t = 0;
+			this.ai = 0;
+		}
 		if (first) {
 			const v = sample(e, 0);
 			for (const f of [...FIELDS, ...COLOR_FIELDS]) this.springs[f] = {x: v[f], v: 0};
@@ -155,7 +193,12 @@ class Eyes {
 		if (!e) return;
 		this.clock += dt;
 		if (!this.paused) this.t += dt;
-		const target = this.hold ?? sample(e, this.t);
+		const cur = this.anims[this.ai] ?? e;
+		if (this.anims.length > 1 && this.t >= cur.loop) {
+			this.t %= cur.loop;
+			this.ai = (this.ai + 1 + Math.floor(Math.random() * (this.anims.length - 1))) % this.anims.length;
+		}
+		const target = this.hold ?? sample(this.anims[this.ai] ?? e, this.t);
 		if (this.clock >= this.nextGlance) {
 			this.jx = rnd(-0.5, 0.5) * e.wander;
 			this.jy = rnd(-0.35, 0.35) * e.wander;
@@ -187,7 +230,8 @@ class Eyes {
 		const sh = v.shake * LAYOUT.s;
 		const dx = sh > 0.1 ? rnd(-sh, sh) : 0;
 		const dy = sh > 0.1 ? rnd(-sh, sh) * 0.6 : 0;
-		for (const side of [-1, 1]) this.eye(v, side, blink, breath, dx, dy);
+		const s = fit(v, LAYOUT.s, dx, dy);
+		for (const side of [-1, 1]) this.eye(v, side, blink, breath, dx, dy, s);
 	}
 
 	blob(color, x, y, w, h) {
@@ -221,11 +265,15 @@ class Eyes {
 		c.stroke();
 	}
 
-	heart(x, y, size) {
-		if (size < 3) return;
-		this.blob(C_HEART, x - size * 0.24, y - size * 0.12, size * 0.54, size * 0.54);
-		this.blob(C_HEART, x + size * 0.24, y - size * 0.12, size * 0.54, size * 0.54);
-		this.tri(C_HEART, [x - size * 0.49, y - size * 0.04, x + size * 0.49, y - size * 0.04, x, y + size * 0.5]);
+	// Two circles on the upper sides of a square turned 45 degrees and its lower half, as on the pin.
+	heart(x, y, w, h) {
+		if (w < 3 || h < 3) return;
+		const dx = w / 2.414;
+		const dy = h / 2.207;
+		const y0 = y + 0.1035 * dy;
+		this.blob(C_HEART, x - dx / 2, y0 - dy / 2, dx * 1.414, dy * 1.414);
+		this.blob(C_HEART, x + dx / 2, y0 - dy / 2, dx * 1.414, dy * 1.414);
+		this.tri(C_HEART, [x - dx, y0, x + dx, y0, x, y0 + dy]);
 	}
 
 	star(x, y, size) {
@@ -241,22 +289,18 @@ class Eyes {
 		this.blob(C_STAR, x, y, ri * 2.1, ri * 2.1);
 	}
 
-	eye(v, side, blink, breath, dx, dy) {
+	eye(v, side, blink, breath, dx, dy, s) {
 		const c = this.ctx;
-		const s = LAYOUT.s;
-		const k = 1 + side * v.asym * 0.3;
-		const wink = Math.max(0, side < 0 ? -v.wink : v.wink);
-		const w = v.w * s * k * (1 + breath * 0.5);
-		const fullH = v.h * s * k * v.open;
-		const h = fullH * blink * (1 - wink) * (1 - v.ko) * (1 + breath);
-		const ex = SIZE / 2 + dx + side * v.gap * s * 0.5 + v.gx * GAZE_X * s;
-		const ey = LAYOUT.cy + dy + v.y * s + v.gy * GAZE_Y * s;
+		const g = geom(v, side, s, dx, dy, blink, breath);
+		const k = g.k;
+		let w = g.w;
+		const fullH = g.fullH;
+		let h = g.h;
+		const wink = g.wink;
+		const ex = g.ex;
+		const ey = g.ey;
 		const color = `rgb(${Math.round(v.cr * 255)},${Math.round(v.cg * 255)},${Math.round(v.cb * 255)})`;
 
-		if (v.blush > 0.01) {
-			const bw = v.w * s * k * 0.8;
-			this.blob(`rgba(${C_BLUSH},${(Math.min(1, v.blush * 1.3) * 220) / 255})`, ex + side * bw * 0.2, ey + fullH * 0.6, bw, bw * 0.36);
-		}
 		if (v.tear > 0.02 && v.tear < 0.98) {
 			const d = w * 0.2 * (0.5 + 0.5 * Math.min(1, v.tear * 4));
 			const tx = ex + side * w * 0.3;
@@ -279,6 +323,19 @@ class Eyes {
 			this.stroke(color, t, ex - cw, ey + ch * 0.5, ex, ey - ch * 0.5);
 			this.stroke(color, t, ex, ey - ch * 0.5, ex + cw, ey + ch * 0.5);
 			c.globalAlpha = 1;
+		}
+		if (v.heart > 0.01) {
+			// The whole eye turns into a heart; the eye shrinks away inside it.
+			const hw = w * 1.1 * v.heart;
+			const hh = hw * 0.92 * (fullH > 1 ? h / fullH : 0);
+			this.heart(ex, ey, hw, hh);
+			if (v.shine > 0.02 && hw > 20) {
+				c.globalAlpha = (Math.min(1, v.shine * 1.6) * 220 * v.heart) / 255;
+				this.blob(color, ex - hw * 0.24, ey - hh * 0.22, hw * 0.16, hw * 0.128);
+				c.globalAlpha = 1;
+			}
+			w *= 1 - v.heart;
+			h *= 1 - v.heart;
 		}
 		if (w < 1 || h < 1) return;
 		const x1 = Math.floor(ex - w / 2);
@@ -306,9 +363,8 @@ class Eyes {
 			}
 			const px = ex + gx * Math.max(0, w - pd) * 0.42;
 			const py = ey + gy * Math.max(0, fullH - pd) * 0.42;
-			const round = pd * clamp(1 - v.heart - v.star, 0, 1);
+			const round = pd * clamp(1 - v.star, 0, 1);
 			this.blob('#000', px, py, round, round);
-			this.heart(px, py, pd * 1.25 * v.heart);
 			this.star(px, py, pd * 1.35 * v.star);
 			const shine = v.shine * clamp(1 - v.star * 1.5, 0, 1);
 			if (shine > 0.02 && pd > 8) {
@@ -345,7 +401,19 @@ class Eyes {
 
 // ---------- the editor ----------
 
-const state = {emotions: [], current: null, saved: '', key: 0, broken: []};
+const state = {emotions: [], current: null, saved: '', key: 0, anim: 0, broken: []};
+
+// The animation being edited: the first is the emotion's own loop/keys, the others are in `more`.
+function A() {
+	const e = state.current;
+	return state.anim === 0 ? e : e.more[state.anim - 1];
+}
+
+// What the preview plays while editing: only the animation being edited.
+function view() {
+	const a = A();
+	return {...state.current, loop: a.loop, keys: a.keys, more: []};
+}
 const eyes = new Eyes($('view'));
 
 async function api(path, body) {
@@ -389,13 +457,15 @@ function select(name) {
 	const e = state.emotions.find(x => x.name === name);
 	if (!e) return;
 	state.current = copy(e);
-	state.saved = JSON.stringify(e);
+	state.current.more ??= [];
+	state.saved = JSON.stringify(state.current);
 	state.saved_name = e.name;
 	state.key = 0;
+	state.anim = 0;
 	eyes.hold = null;
 	eyes.paused = false;
 	$('playpause').textContent = 'Pause';
-	eyes.play(state.current);
+	eyes.play(view());
 	render();
 }
 
@@ -403,17 +473,25 @@ function render() {
 	renderList();
 	const e = state.current;
 	const has = Boolean(e);
-	for (const id of ['dup', 'del', 'save', 'topin', 'addkey', 'delkey']) $(id).disabled = !has;
+	for (const id of ['dup', 'del', 'save', 'topin', 'addkey', 'delkey', 'playall', 'delanim']) $(id).disabled = !has;
+	for (const b of document.querySelectorAll('#anims button[data-a]')) {
+		const i = Number(b.dataset.a);
+		const n = has ? 1 + e.more.length : 0;
+		b.classList.toggle('on', has && i === state.anim);
+		b.textContent = i < n ? String(i + 1) : '+';
+		b.disabled = !has || i > n;
+	}
 	if (!has) return;
+	$('delanim').disabled = state.anim === 0;
 	$('name').value = e.name;
 	$('color').value = e.color;
-	$('loop').value = e.loop;
+	$('loop').value = A().loop;
 	$('bmin').value = e.blink[0];
 	$('bmax').value = e.blink[1];
 	$('wander').value = e.wander;
 	$('bounce').value = e.bounce ?? 0;
-	$('ease').value = e.keys[state.key]?.ease ?? 'smooth';
-	$('delkey').disabled = e.keys.length < 2;
+	$('ease').value = A().keys[state.key]?.ease ?? 'smooth';
+	$('delkey').disabled = A().keys.length < 2;
 	renderTrack();
 	renderPose();
 	$('dirty').textContent = dirty() ? 'Unsaved changes' : '';
@@ -423,10 +501,10 @@ function renderTrack() {
 	const e = state.current;
 	const track = $('track');
 	for (const k of [...track.querySelectorAll('.key')]) k.remove();
-	e.keys.forEach((k, i) => {
+	A().keys.forEach((k, i) => {
 		const dot = document.createElement('div');
 		dot.className = `key${i === state.key ? ' on' : ''}`;
-		dot.style.left = `${(k.t / e.loop) * 100}%`;
+		dot.style.left = `${(k.t / A().loop) * 100}%`;
 		dot.title = `${k.t.toFixed(2)} s`;
 		dot.onpointerdown = ev => dragKey(ev, i);
 		track.append(dot);
@@ -442,9 +520,9 @@ function dragKey(ev, i) {
 	const e = state.current;
 	const move = m => {
 		const r = track.getBoundingClientRect();
-		const lo = i > 0 ? e.keys[i - 1].t : 0;
-		const hi = i < e.keys.length - 1 ? e.keys[i + 1].t : e.loop;
-		e.keys[i].t = Math.round(clamp(((m.clientX - r.left) / r.width) * e.loop, lo, hi) * 100) / 100;
+		const lo = i > 0 ? A().keys[i - 1].t : 0;
+		const hi = i < A().keys.length - 1 ? A().keys[i + 1].t : A().loop;
+		A().keys[i].t = Math.round(clamp(((m.clientX - r.left) / r.width) * A().loop, lo, hi) * 100) / 100;
 		renderTrack();
 		$('dirty').textContent = dirty() ? 'Unsaved changes' : '';
 	};
@@ -458,15 +536,15 @@ function dragKey(ev, i) {
 
 function holdKey() {
 	const e = state.current;
-	eyes.hold = keyValues(e, e.keys[state.key]);
+	eyes.hold = keyValues(e, A().keys[state.key]);
 	eyes.paused = true;
-	eyes.t = e.keys[state.key].t;
+	eyes.t = A().keys[state.key].t;
 	$('playpause').textContent = 'Play';
 }
 
 function renderPose() {
 	const e = state.current;
-	const k = e.keys[state.key];
+	const k = A().keys[state.key];
 	const box = $('pose');
 	box.replaceChildren();
 	for (const f of FIELDS) {
@@ -497,7 +575,7 @@ function bind(id, apply) {
 	$(id).addEventListener('input', () => {
 		if (!state.current) return;
 		apply($(id).value);
-		eyes.play(state.current, false);
+		eyes.play(view(), false);
 		$('dirty').textContent = dirty() ? 'Unsaved changes' : '';
 		renderList();
 	});
@@ -507,7 +585,7 @@ bind('name', v => (state.current.name = v.trim().toLowerCase()));
 bind('color', v => (state.current.color = v));
 bind('loop', v => {
 	const e = state.current;
-	e.loop = clamp(Number(v) || 0.2, Math.max(0.2, e.keys.at(-1).t), 60);
+	A().loop = clamp(Number(v) || 0.2, Math.max(0.2, A().keys.at(-1).t), 60);
 	renderTrack();
 });
 bind('bmin', v => (state.current.blink[0] = clamp(Number(v) || 0, 0, 60)));
@@ -516,17 +594,54 @@ bind('wander', v => (state.current.wander = Number(v)));
 bind('bounce', v => (state.current.bounce = Number(v)));
 $('ease').onchange = () => {
 	if (!state.current) return;
-	state.current.keys[state.key].ease = $('ease').value;
+	A().keys[state.key].ease = $('ease').value;
 	render();
 };
 
 $('track').onpointerdown = ev => {
 	if (!state.current) return;
 	const r = $('track').getBoundingClientRect();
-	eyes.t = clamp(((ev.clientX - r.left) / r.width) * state.current.loop, 0, state.current.loop);
+	eyes.t = clamp(((ev.clientX - r.left) / r.width) * A().loop, 0, A().loop);
 	eyes.hold = null;
 	eyes.paused = true;
 	$('playpause').textContent = 'Play';
+};
+
+for (const b of document.querySelectorAll('#anims button[data-a]')) {
+	b.onclick = () => {
+		const e = state.current;
+		if (!e) return;
+		const i = Number(b.dataset.a);
+		if (i > e.more.length) {
+			// A new animation starts as a copy of the first.
+			if (e.more.length >= 2) return;
+			e.more.push({loop: e.loop, keys: copy(e.keys)});
+		}
+		state.anim = Math.min(i, e.more.length);
+		state.key = 0;
+		eyes.hold = null;
+		eyes.play(view());
+		render();
+	};
+}
+
+$('delanim').onclick = () => {
+	const e = state.current;
+	if (!e || state.anim === 0) return;
+	e.more.splice(state.anim - 1, 1);
+	state.anim = 0;
+	state.key = 0;
+	eyes.hold = null;
+	eyes.play(view());
+	render();
+};
+
+$('playall').onclick = () => {
+	if (!state.current) return;
+	eyes.hold = null;
+	eyes.paused = false;
+	$('playpause').textContent = 'Pause';
+	eyes.play(state.current);
 };
 
 $('playpause').onclick = () => {
@@ -537,21 +652,21 @@ $('playpause').onclick = () => {
 
 $('addkey').onclick = () => {
 	const e = state.current;
-	if (e.keys.length >= 12) return status('At most 12 key poses', true);
-	const t = Math.round((((eyes.t % e.loop) + e.loop) % e.loop) * 100) / 100;
-	const now = sample(e, t);
+	if (A().keys.length >= 12) return status('At most 12 key poses', true);
+	const t = Math.round((((eyes.t % A().loop) + A().loop) % A().loop) * 100) / 100;
+	const now = sample(view(), t);
 	const k = {t, ease: 'smooth', ...Object.fromEntries(FIELDS.map(f => [f, Math.round(now[f] * 100) / 100]))};
-	e.keys.push(k);
-	e.keys.sort((a, b) => a.t - b.t);
-	state.key = e.keys.indexOf(k);
+	A().keys.push(k);
+	A().keys.sort((a, b) => a.t - b.t);
+	state.key = A().keys.indexOf(k);
 	holdKey();
 	render();
 };
 
 $('delkey').onclick = () => {
 	const e = state.current;
-	if (e.keys.length < 2) return;
-	e.keys.splice(state.key, 1);
+	if (A().keys.length < 2) return;
+	A().keys.splice(state.key, 1);
 	state.key = Math.max(0, state.key - 1);
 	eyes.hold = null;
 	render();
@@ -565,11 +680,12 @@ function freeName(base) {
 
 $('new').onclick = () => {
 	if (dirty() && !confirm('Discard the unsaved changes?')) return;
-	state.current = {v: 1, name: freeName('new'), color: '#ffffff', loop: 4, blink: [3, 6], wander: 0.3, bounce: 0.5, keys: [neutralKey(0)]};
+	state.current = {v: 1, name: freeName('new'), color: '#ffffff', loop: 4, blink: [3, 6], wander: 0.3, bounce: 0.5, keys: [neutralKey(0)], more: []};
 	state.saved = '';
 	state.saved_name = null;
 	state.key = 0;
-	eyes.play(state.current);
+	state.anim = 0;
+	eyes.play(view());
 	render();
 };
 
@@ -606,6 +722,8 @@ async function save() {
 		state.current = copy(emotion);
 		state.saved = JSON.stringify(emotion);
 		state.saved_name = emotion.name;
+		state.anim = Math.min(state.anim, emotion.more.length);
+		eyes.play(view(), false);
 		await load(false);
 		status(`Saved ${emotion.name}; online pins have it`);
 	} catch (err) {

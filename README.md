@@ -18,20 +18,22 @@ A paired pin answers questions and allows or denies tool calls as you do. `pin f
 The bridge follows the chat this process holds (chat's `currentChat()`): messages, the answer being written, tool activity, questions and permissions go to every online pin; messages and answers come back. A message sent while the chat answers waits (up to 3) until it is idle. The chat lives in yena's service (chat 0.7.37), so the pin shows the same chat as the windows. New chat on the pin, or a message when none is open, opens a fresh one there.
 
 ## Eyes and emotions
-The pin draws two cartoon eyes: big on its home, small above everything else. An emotion is a loop of key poses
-(openness, size, roundness, brow tilt, upper and lower lids, gaze, pupil size, shine, spacing, and the cartoon extras:
-a hop, one eye bigger, a wink drawn as ^, pupils as hearts or stars, X eyes, a tear running down, blush, shaking) and the
-color of the eyes (pupils are black); the pin springs between the poses and between emotions (`bounce` 0 settles
-softly, 1 overshoots and springs back) and adds blinks, small glances and breathing on its own. Hearts, stars, tears and
-blush keep their own colors.
-- Files: `<data>/emotions/<name>.json` (`.yena/pin/emotions/`). Examples: calm, happy, love, starstruck, surprised,
-  angry, sad, crying, sleepy, dizzy, wink, shy, scared, suspicious. Each is added once (one that comes with an update
-  appears; one you deleted stays deleted, listed in `.examples`) and one nobody edited is updated with the module;
-  edit them by hand or on the page **`/pin/eyes`** (signed-in): live preview drawn the same way as on the pin, a
-  timeline of key poses, sliders, Save (online pins get it at once) and Play on pin. The extras need yenapin 0.2.4;
-  older firmware ignores them.
+The pin draws two cartoon eyes: big on its home, small above everything else. An emotion has up to three
+animations, which the pin plays in a random order, one loop at a time; each is a loop of key poses (openness, size,
+roundness, brow tilt, upper and lower lids, gaze, pupil size, shine, spacing, and the cartoon extras: moving the pair
+around (x, y), one eye bigger, a wink drawn as ^, heart eyes, star pupils, X eyes, a tear running down, shaking). The
+color is the eyes' (pupils are black; hearts, stars and tears keep their own). The pin springs between poses and
+emotions (`bounce` 0 settles softly, 1 overshoots and springs back), adds blinks, small glances and breathing, and
+shrinks the pair whenever a pose would reach past the round screen.
+- Files: `<data>/emotions/<name>.json` (`.yena/pin/emotions/`): the first animation is `loop`/`keys`, the others are
+  in `more` (`[{loop, keys}]`, at most two). Examples: calm, happy, love, starstruck, surprised, angry, sad, crying,
+  sleepy, dizzy, wink, shy, scared, suspicious, three animations each. Each example is added once (one that comes with
+  an update appears; one you deleted stays deleted, listed in `.examples`) and one nobody edited is updated with the
+  module; edit them by hand or on the page **`/pin/eyes`** (signed-in): live preview drawn the same way as on the pin,
+  tabs for the three animations, Play all, a timeline of key poses, sliders, Save (online pins get it at once) and
+  Play on pin. Several animations, x and heart eyes need yenapin 0.2.5; older firmware plays the first animation.
 - A pin gets every emotion when it comes online; the one picked on the pin (Settings → Emotions) stays its choice.
-- At most 16 emotions and 12 key poses each; names are `[a-z][a-z0-9-]{0,23}`; numbers are clamped to their ranges.
+- At most 16 emotions, 3 animations each and 12 key poses per animation; names are `[a-z][a-z0-9-]{0,23}`; numbers are clamped to their ranges.
 
 ## Limits and safety
 - `/pin` is a public WebSocket: an `Origin` header is refused (no browser), 30 upgrades per address per minute, 16 sockets that have not authenticated, 20 s for the handshake (10 minutes while pairing), at most 4 pins waiting to pair and 8 paired, 64 KiB per message, 1 MiB send queue, pings every 20 s and a close after 70 s of silence.

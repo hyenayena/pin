@@ -14,6 +14,7 @@ test('the bundled examples read and seed an empty folder once', async () => {
 	const names = emotions.map(e => e.name).sort();
 	assert.ok(['angry', 'calm', 'happy', 'love', 'sad', 'sleepy', 'starstruck', 'wink'].every(n => names.includes(n)), names.join());
 	assert.ok(names.length <= 16);
+	assert.ok(emotions.every(e => e.more.length === 2), 'every example has three animations');
 	assert.deepEqual(broken, []);
 	await store.remove('sad');
 	const again = await new Emotions(dir).list();
@@ -34,6 +35,13 @@ test('an emotion is checked and clamped', () => {
 	assert.equal(e.keys[0]?.tilt, -45);
 	assert.equal(e.keys[0]?.heart, 0);
 	assert.equal(e.bounce, 0);
+	assert.deepEqual(e.more, []);
+	assert.throws(() => readEmotion({name: 'ok', keys: [{}], more: [{keys: [{}]}, {keys: [{}]}, {keys: [{}]}]}), EmotionError);
+	assert.throws(() => readEmotion({name: 'ok', keys: [{}], more: [{keys: []}]}), EmotionError);
+	const m = readEmotion({name: 'ok', keys: [{}], more: [{loop: 2, keys: [{t: 1, x: 500, blush: 1}]}]});
+	assert.equal(m.more[0]?.loop, 2);
+	assert.equal(m.more[0]?.keys[0]?.x, 80);
+	assert.equal((m.more[0]?.keys[0] as Record<string, unknown>)['blush'], undefined);
 	assert.equal(e.keys[0]?.gx, 0);
 	assert.deepEqual(e.blink, [5, 5]);
 	assert.equal(e.color, '#ffffff');

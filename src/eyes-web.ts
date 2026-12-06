@@ -61,7 +61,7 @@ export function registerEyesPages(rt: Runtime, emotions: Emotions): void {
 		module: 'pin',
 		endpoint: 'emotions/save',
 		methods: ['POST'],
-		maxBodyBytes: 32 * 1024,
+		maxBodyBytes: 96 * 1024,
 		handle: async req => {
 			try {
 				const e = await emotions.save(bodyOf(req));

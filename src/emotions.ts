@@ -22,25 +22,28 @@ export const POSE = {
 	shine: [0, 1, 0.8],
 	gap: [60, 260, 150],
 	pupil: [0, 0.9, 0.5],
-	/* cartoon extras: the pair hops (y), one eye bigger (asym), a wink (-1 left, 1 right), the pupils as hearts or
-	 * stars, X eyes (ko), a tear running down (0→1 over a key span), blush, shaking in pixels */
-	y: [-60, 60, 0],
+	/* cartoon extras: the pair moves (x, y), one eye bigger (asym), a wink (-1 left, 1 right), the eyes as hearts,
+	 * star pupils, X eyes (ko), a tear running down (0→1 over a key span), shaking in pixels */
+	y: [-80, 80, 0],
+	x: [-80, 80, 0],
 	asym: [-1, 1, 0],
 	wink: [-1, 1, 0],
 	heart: [0, 1, 0],
 	star: [0, 1, 0],
 	ko: [0, 1, 0],
 	tear: [0, 1, 0],
-	blush: [0, 1, 0],
 	shake: [0, 12, 0],
 } as const satisfies Record<string, readonly [number, number, number]>;
 
 export type PoseField = keyof typeof POSE;
 export type Key = {t: number; ease: 'smooth' | 'linear'} & Record<PoseField, number>;
-export type Emotion = {v: 1; name: string; color: string; loop: number; blink: [number, number]; wander: number; bounce: number; keys: Key[]};
+export type Anim = {loop: number; keys: Key[]};
+/** The first animation is loop/keys (what older firmware reads); `more` holds up to two others. The pin plays them in a
+ * random order, one loop at a time. */
+export type Emotion = {v: 1; name: string; color: string; loop: number; blink: [number, number]; wander: number; bounce: number; keys: Key[]; more: Anim[]};
 
 export const EMOTION_NAME = /^[a-z][a-z0-9-]{0,23}$/;
-export const EMOTION_LIMITS = {emotions: 16, keys: 12, fileBytes: 16 * 1024} as const;
+export const EMOTION_LIMITS = {emotions: 16, keys: 12, anims: 3, fileBytes: 64 * 1024} as const;
 const COLOR = /^#[0-9a-f]{6}$/;
 
 export class EmotionError extends Error {}
@@ -58,25 +61,38 @@ export function readEmotion(raw: unknown): Emotion {
 	if (typeof name !== 'string' || !EMOTION_NAME.test(name)) throw new EmotionError('The name is a lowercase letter, then letters, digits or "-", at most 24 characters');
 	const color = typeof o['color'] === 'string' ? o['color'].toLowerCase() : '#ffffff';
 	if (!COLOR.test(color)) throw new EmotionError('The color is #rrggbb');
-	const loop = n(o['loop'], 0.2, 60, 4);
 	const blink = Array.isArray(o['blink']) ? o['blink'] : [];
 	const bmin = n(blink[0], 0, 60, 3);
 	const bmax = n(blink[1], bmin, 60, Math.max(bmin, 6));
+	const first = readAnim(o, 1);
+	const moreIn = o['more'] ?? [];
+	if (!Array.isArray(moreIn)) throw new EmotionError('"more" is a list of animations');
+	if (moreIn.length > EMOTION_LIMITS.anims - 1) throw new EmotionError(`At most ${EMOTION_LIMITS.anims} animations`);
+	const more = moreIn.map((a, i) => {
+		if (typeof a !== 'object' || a === null || Array.isArray(a)) throw new EmotionError(`Animation ${i + 2} is not an object`);
+		return readAnim(a as Record<string, unknown>, i + 2);
+	});
+	return {v: 1, name, color, loop: first.loop, blink: [bmin, bmax], wander: n(o['wander'], 0, 1, 0.3), bounce: n(o['bounce'], 0, 1, 0), keys: first.keys, more};
+}
+
+function readAnim(o: Record<string, unknown>, no: number): Anim {
+	const at = no > 1 ? ` in animation ${no}` : '';
+	const loop = n(o['loop'], 0.2, 60, 4);
 	const keysIn = o['keys'];
-	if (!Array.isArray(keysIn) || keysIn.length === 0) throw new EmotionError('An emotion has at least one key pose');
-	if (keysIn.length > EMOTION_LIMITS.keys) throw new EmotionError(`At most ${EMOTION_LIMITS.keys} key poses`);
+	if (!Array.isArray(keysIn) || keysIn.length === 0) throw new EmotionError(`An animation has at least one key pose${at}`);
+	if (keysIn.length > EMOTION_LIMITS.keys) throw new EmotionError(`At most ${EMOTION_LIMITS.keys} key poses${at}`);
 	let last = -1;
 	const keys = keysIn.map((k, i) => {
-		if (typeof k !== 'object' || k === null) throw new EmotionError(`Key ${i + 1} is not an object`);
+		if (typeof k !== 'object' || k === null) throw new EmotionError(`Key ${i + 1}${at} is not an object`);
 		const kr = k as Record<string, unknown>;
 		const t = n(kr['t'], 0, loop, 0);
-		if (t < last) throw new EmotionError('Key poses are in time order');
+		if (t < last) throw new EmotionError(`Key poses are in time order${at}`);
 		last = t;
 		const key = {t, ease: kr['ease'] === 'linear' ? 'linear' : 'smooth'} as Key;
 		for (const [f, [lo, hi, def]] of Object.entries(POSE) as [PoseField, readonly [number, number, number]][]) key[f] = n(kr[f], lo, hi, def);
 		return key;
 	});
-	return {v: 1, name, color, loop, blink: [bmin, bmax], wander: n(o['wander'], 0, 1, 0.3), bounce: n(o['bounce'], 0, 1, 0), keys};
+	return {loop, keys};
 }
 
 const BUNDLED = fileURLToPath(new URL('../emotions/', import.meta.url));
@@ -93,6 +109,20 @@ const OLD_EXAMPLES = new Set([
 	'71cea200db28895259efe62f8efb86fab15f649281a086c8f1a73ba54435061f',
 	'16891cab9d1b9831db75d930d25093a41b579ed1274391b38950076bc8ffc4d0',
 	'685cb84a5cbca330ea621047541fea2e5030b6df3f3d51f8438127fd70375274',
+	'aa4ec8be4c49415a36c31944b177e67d12c2754e1cedcb805555989c40234217',
+	'6b91826bf71c7a09aa1f18040012a424c8f051a70c36c060a04d963fd368b90b',
+	'0642c27cc75b0809f33428eff84245b74eca206eafa1d9025e38e73285eb1cd6',
+	'f5bf6493e49c0439472ee0543d70a089719eb5ec6e10e32fc9073a83a1d47176',
+	'4ad9d4154eeb0ec69830a89c2f9a1aceee526f9c066f2bc92ba8f92d175b7bbb',
+	'5888ba6040c1ada9f8ac07eca5a070cfb84ece242f3444f0472a80264452947a',
+	'b358985e265092f6edf8b79c7166c7476a3778bf3b82ceaa4bea7701b1fa4ed6',
+	'e13322b87d99794dc177ee26a540a972aecdfb7a55f36d9601e9adb9cc8c63d5',
+	'bfe79cbb51a6e6afabd102a49b03da012f1205fef4aa2f03b071f755d43c1fb3',
+	'bcf165a11cac078bd9344cf7999238d4f2ac7e7045726497464b674275a40e0e',
+	'32752eb2a6394bec1ff02479c54c8c6f5a4c36fd2a8f6bb5121e658de07bf7ca',
+	'21878dcb291eef62e2ae0cbee0f0b4bb8ed5e52f4f9d2365121c7c437ab250b7',
+	'287dff182eca53f5219ed848917cc1b4f521042e80b36c59127dab93ab184879',
+	'cfee8ddd97a0bed8d3f9395dea75a5f0f51cbea60b985c7392058a7f760be97c',
 ]);
 /** Examples already offered once, so one the user deleted does not come back. A folder from before this list had
  * these four. */
