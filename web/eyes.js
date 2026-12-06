@@ -94,7 +94,8 @@ function geom(v, side, s, dx, dy, blink, breath) {
 	const wink = Math.max(0, side < 0 ? -v.wink : v.wink);
 	const w = v.w * s * k * (1 + breath * 0.5);
 	const fullH = v.h * s * k * v.open;
-	const h = fullH * blink * (1 - wink) * (1 - v.ko) * (1 + breath);
+	const shut = clamp(1 - wink / 0.75, 0, 1) * clamp(1 - v.ko / 0.75, 0, 1);
+	const h = fullH * blink * shut * (1 + breath);
 	const ex = SIZE / 2 + dx + v.x * s + side * v.gap * s * 0.5 + v.gx * GAZE_X * s;
 	const ey = LAYOUT.cy + dy + v.y * s + v.gy * GAZE_Y * s;
 	return {k, wink, w, fullH, h, ex, ey};
@@ -337,7 +338,7 @@ class Eyes {
 			w *= 1 - v.heart;
 			h *= 1 - v.heart;
 		}
-		if (w < 1 || h < 1) return;
+		if (w < 3 || h < 3) return;
 		const x1 = Math.floor(ex - w / 2);
 		const y1 = Math.floor(ey - h / 2);
 		const x2 = Math.ceil(ex + w / 2);

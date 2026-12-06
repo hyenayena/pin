@@ -69,11 +69,13 @@ test('an example nobody edited is brought up to date, an edited one stays', asyn
 	await mkdir(path.join(dir, 'emotions'));
 	const old = (n: string): Promise<string> => readFile(path.join(import.meta.dirname, 'fixtures', `${n}-0.4.0.json`), 'utf8');
 	await writeFile(path.join(dir, 'emotions', 'calm.json'), await old('calm'));
+	await writeFile(path.join(dir, 'emotions', 'dizzy.json'), await readFile(path.join(import.meta.dirname, 'fixtures', 'dizzy-0.7.0.json'), 'utf8'));
 	await writeFile(path.join(dir, 'emotions', 'sad.json'), (await old('sad')).replace('"loop": 5', '"loop": 7'));
 	const {emotions} = await new Emotions(dir).list();
 	const bundled = JSON.parse(await readFile(path.join(import.meta.dirname, '..', 'emotions', 'calm.json'), 'utf8'));
 	assert.equal(emotions.find(e => e.name === 'calm')?.keys[0]?.w, bundled.keys[0].w);
 	assert.ok(emotions.some(e => e.name === 'love'), 'a new example arrives with an update');
+	assert.equal(emotions.some(e => e.name === 'dizzy'), false);
 	assert.equal(emotions.find(e => e.name === 'sad')?.loop, 7);
 	assert.equal(emotions.find(e => e.name === 'sad')?.keys[0]?.r, 0.5);
 	assert.equal(emotions.some(e => e.name === 'angry'), false, 'a deleted example does not come back');

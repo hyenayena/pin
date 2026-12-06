@@ -127,6 +127,11 @@ const OLD_EXAMPLES = new Set([
 /** Examples already offered once, so one the user deleted does not come back. A folder from before this list had
  * these four. */
 const SEEDED = '.examples';
+/** Examples no longer shipped: removed from the folder while nobody edited them. */
+const RETIRED = new Set([
+	'bafdf6424ade53214e11e8a13265ca6fe061bbecb77d57c9d6d38b71b99e4431',
+	'f5bf6493e49c0439472ee0543d70a089719eb5ec6e10e32fc9073a83a1d47176',
+]);
 const FIRST_EXAMPLES = ['angry.json', 'calm.json', 'sad.json', 'sleepy.json'];
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
@@ -156,6 +161,11 @@ export class Emotions {
 					() => (existed ? FIRST_EXAMPLES : []),
 				),
 			);
+			for (const f of await readdir(this.#dir)) {
+				if (!f.endsWith('.json')) continue;
+				const now = await readFile(path.join(this.#dir, f)).catch(() => undefined);
+				if (now && RETIRED.has(sha256(now))) await rm(path.join(this.#dir, f), {force: true});
+			}
 			let changed = false;
 			for (const f of await readdir(this.#bundled).catch(() => [] as string[])) {
 				if (!f.endsWith('.json')) continue;

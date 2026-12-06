@@ -27,7 +27,7 @@ emotions (`bounce` 0 settles softly, 1 overshoots and springs back), adds blinks
 shrinks the pair whenever a pose would reach past the round screen.
 - Files: `<data>/emotions/<name>.json` (`.yena/pin/emotions/`): the first animation is `loop`/`keys`, the others are
   in `more` (`[{loop, keys}]`, at most two). Examples: calm, happy, love, starstruck, surprised, angry, sad, crying,
-  sleepy, dizzy, wink, shy, scared, suspicious, three animations each. Each example is added once (one that comes with
+  sleepy, wink, shy, scared, suspicious, three animations each. Each example is added once (one that comes with
   an update appears; one you deleted stays deleted, listed in `.examples`) and one nobody edited is updated with the
   module; edit them by hand or on the page **`/pin/eyes`** (signed-in): live preview drawn the same way as on the pin,
   tabs for the three animations, Play all, a timeline of key poses, sliders, Save (online pins get it at once) and
