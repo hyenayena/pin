@@ -161,11 +161,13 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		live.get(pin.name)?.close();
 		live.set(pin.name, pin);
 		log.info('pin online', {pin: pin.name, fw});
-		void rt.devices.touch(pin.name, fw);
+		const reported = typeof msg['debug'] === 'boolean' ? msg['debug'] : undefined;
+		const debug = await rt.devices.touch(pin.name, fw, reported).catch(err => (log.warn('pin metadata not read', {err}), undefined));
 		const lines = typeof msg['logs'] === 'number' && Number.isInteger(msg['logs']) && msg['logs'] > 0 ? msg['logs'] : 0;
 		takingLogs = rt.logs ? await rt.logs.want(pin.name, lines, msg['push'] === true).catch(err => (log.warn('pin log state not read', {err}), false)) : false;
 		if (takingLogs) log.info('pin log asked', {pin: pin.name, lines, push: msg['push'] === true});
-		sendSealed(takingLogs ? {t: 'ready', name: pin.name, logs: true} : {t: 'ready', name: pin.name});
+		if (debug !== undefined) log.info('pin debug mode sent', {pin: pin.name, debug});
+		sendSealed({t: 'ready', name: pin.name, ...(takingLogs ? {logs: true} : {}), ...(debug !== undefined ? {debug} : {})});
 		detach = rt.bridge.attach(sendSealed);
 		for (const m of await emotionMessages(rt).catch(err => (log.warn('pin emotions not read', {err}), []))) sendSealed(m);
 		const offer = await updateOffer(rt, fw);

@@ -2,7 +2,7 @@ import type {Command, CommandContext, StyledBlock} from '../../../src/api.js';
 import {commandError, line, printStyled, sanitizeText, span, table} from './deps/core.js';
 import {webStatus} from './deps/web.js';
 import {LIMITS} from './config.js';
-import {DevicesError} from './devices.js';
+import {DevicesError, type PinMeta} from './devices.js';
 import {newDeviceId, normalizeCode} from './protocol.js';
 import {EMOTION_LIMITS} from './emotions.js';
 import {livePins, sendEmotions, type Runtime} from './session.js';
@@ -40,9 +40,9 @@ async function status(rt: Runtime, ctx: CommandContext): Promise<void> {
 	const online = livePins();
 	const rows = pins.map(p => {
 		const l = online.get(p.name);
-		return [span(p.name, {bold: true}), span(l ? 'online' : 'offline', {tone: l ? 'ok' : 'muted'}), clip(l?.fw || p.meta?.fw || '', 20), clip(p.meta?.lastSeen ?? '', 32), clip(p.meta?.pairedAt ?? '', 32)];
+		return [span(p.name, {bold: true}), span(l ? 'online' : 'offline', {tone: l ? 'ok' : 'muted'}), clip(l?.fw || p.meta?.fw || '', 20), debugState(p.meta), clip(p.meta?.lastSeen ?? '', 32), clip(p.meta?.pairedAt ?? '', 32)];
 	});
-	blocks.push(table(rows, {head: ['Pin', 'State', 'Firmware', 'Last seen', 'Paired'], flex: 3}));
+	blocks.push(table(rows, {head: ['Pin', 'State', 'Firmware', 'Debug', 'Last seen', 'Paired'], flex: 4}));
 	printStyled(ctx, blocks);
 }
 
@@ -112,6 +112,31 @@ async function emotionsCmd(rt: Runtime, ctx: CommandContext, what: string | unde
 	blocks.push(line(span('Folder: ', {tone: 'muted'}), clip(rt.emotions.dir, 300)));
 	if (broken.length) blocks.push(line(span('Not read (fix or remove): ', {tone: 'warn'}), clip(broken.join(', '), 600)));
 	printStyled(ctx, blocks);
+}
+
+const onOff = (b: boolean | undefined): string => (b === undefined ? '?' : b ? 'on' : 'off');
+
+/** The debug mode a pin reported, and the one it gets at its next connection. */
+function debugState(meta: PinMeta | undefined): string {
+	if (meta?.wantDebug === undefined) return meta?.debug === undefined ? '' : onOff(meta.debug);
+	return `${onOff(meta.debug)} → ${onOff(meta.wantDebug)} next`;
+}
+
+/** Switches a pin's debug mode (the late-frame and timing lines in its log) at its next connection. */
+async function debugCmd(rt: Runtime, ctx: CommandContext, args: string[]): Promise<void> {
+	const [mode, name, ...extra] = args;
+	if ((mode !== 'on' && mode !== 'off') || extra.length) throw commandError('usage', 'Usage: pin debug <on|off> [name]');
+	const pin = await onePin(rt, name);
+	const on = mode === 'on';
+	try {
+		await rt.devices.setDebug(pin, on);
+	} catch (e) {
+		throw failed(e);
+	}
+	rt.log.info('pin debug mode set', {pin, debug: on});
+	const meta = (await rt.devices.list()).find(p => p.name === pin)?.meta;
+	if (meta?.wantDebug === undefined) return ctx.print(`${pin}'s debug mode is already ${mode}`);
+	ctx.print(`✓ ${pin} turns debug mode ${mode} when it connects next${livePins().has(pin) ? ' (it is online now: after its next wake or reconnect)' : ''}`);
 }
 
 /** The pin a command means: the one named, or the only paired pin. */
@@ -203,6 +228,17 @@ export function createPinCommand(rt: Runtime): Command {
 				],
 			},
 			{
+				name: 'debug',
+				usage: 'pin debug <mode> [name]',
+				description: 'Turn a pin\'s debug mode on or off when it connects next',
+				agent: 'confirm',
+				args: [
+					{name: 'mode', description: 'on or off'},
+					{name: 'name', description: 'The pin (default: the only paired one)'},
+				],
+				notes: ['Debug mode adds late-frame (jank) and timing (perf) lines to the pin\'s log and a frame counter on its screen.'],
+			},
+			{
 				name: 'logs',
 				usage: 'pin logs <subcommand>',
 				description: 'The pin\'s own log that yena took from it',
@@ -241,10 +277,12 @@ export function createPinCommand(rt: Runtime): Command {
 					return forget(rt, ctx, rest[0]);
 				case 'emotions':
 					return emotionsCmd(rt, ctx, rest[0], rest[1]);
+				case 'debug':
+					return debugCmd(rt, ctx, rest);
 				case 'logs':
 					return logsCmd(rt, ctx, rest);
 				default:
-					throw commandError('usage', `Unknown subcommand "${clip(sub, 32)}". Usage: pin status|pair|forget|emotions|logs`);
+					throw commandError('usage', `Unknown subcommand "${clip(sub, 32)}". Usage: pin status|pair|forget|emotions|debug|logs`);
 			}
 		},
 	};

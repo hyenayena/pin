@@ -3,7 +3,8 @@ import path from 'node:path';
 import type {Credentials, Logger} from '../../../src/api.js';
 import {ACCOUNT_PREFIX, LIMITS, NAME_RE, PIN_KIND} from './config.js';
 
-export type PinMeta = {dev: string; pairedAt: string; lastSeen?: string; fw?: string};
+// debug: the debug mode the pin last reported; wantDebug: the one yena sends at its connections until the pin reports it.
+export type PinMeta = {dev: string; pairedAt: string; lastSeen?: string; fw?: string; debug?: boolean; wantDebug?: boolean};
 export type PinInfo = {name: string; meta: PinMeta | undefined};
 
 export class DevicesError extends Error {}
@@ -129,12 +130,27 @@ export class Devices {
 		return exists || had;
 	}
 
-	async touch(name: string, fw: string | undefined): Promise<void> {
+	/** A pin connected; the debug mode it still has to switch to, if any. */
+	async touch(name: string, fw: string | undefined, debug?: boolean): Promise<boolean | undefined> {
 		const meta = await this.#load();
 		const m = meta[name];
-		if (!m) return;
+		if (!m) return undefined;
 		m.lastSeen = new Date().toISOString();
 		if (fw !== undefined) m.fw = fw;
+		if (debug !== undefined) m.debug = debug;
+		if (m.wantDebug !== undefined && m.wantDebug === debug) delete m.wantDebug;
 		await this.#save().catch(err => this.#log.warn('pin metadata not saved', {err}));
+		return m.wantDebug;
+	}
+
+	/** The debug mode a pin gets at its next connection. */
+	async setDebug(name: string, on: boolean): Promise<boolean> {
+		const meta = await this.#load();
+		const m = meta[name];
+		if (!m) return false;
+		if (m.debug === on) delete m.wantDebug;
+		else m.wantDebug = on;
+		await this.#save();
+		return true;
 	}
 }

@@ -221,6 +221,8 @@ test('yena asks for a long log, stores its parts once each and answers every par
 	send(c, {t: 'logs', id: 7, boot: 3, n: 2, x: 'I (5) a: one\nW (9) b: two\n', left: 1});
 	send(c, {t: 'logs', id: 8, boot: 4, n: 1, x: 'E (1) c: three\n', left: 0});
 	send(c, {t: 'logs', id: 'x', boot: 4, n: 1, x: 'bad', left: 0});
+	const sent = c.ws.bins.length;
+	for (let i = 0; i < 200 && c.ws.bins.length < sent + 3; i++) await tick();
 	await tick();
 	assert.deepEqual(c.recv(), [{t: 'logs-ok', id: 7}, {t: 'logs-ok', id: 7}, {t: 'logs-ok', id: 8}]);
 	assert.deepEqual(await rt.logs?.tail('desk', 10), ['#3 I (5) a: one', '#3 W (9) b: two[2J', '#4 E (1) c: three']);
@@ -250,7 +252,7 @@ test('the pin asking, or pin logs force, makes yena take even a short log', asyn
 	const {c, m} = await ready({logs: 5});
 	assert.equal(m['logs'], true);
 	send(c, {t: 'logs', id: 1, boot: 1, n: 1, x: 'I (1) a: x\n', left: 0});
-	await tick();
+	for (let i = 0; i < 200 && !c.recv().some(m => m['t'] === 'logs-ok'); i++) await tick();
 	assert.equal(await rt.logs?.forced('desk'), 1);
 
 	await assert.rejects(runPin(rt, ['logs', 'force', 'desk', '0'], ctx0()), (e: Error & {kind?: string}) => e.kind === 'invalid');
@@ -269,4 +271,30 @@ test('pin logs: policies and help', async () => {
 	let shown: string[] | undefined;
 	await runPin(rt, ['logs'], {...ctx0(), showHelp: (p?: string[]) => void (shown = p)});
 	assert.deepEqual(shown, ['logs']);
+});
+
+test('pin debug reaches the pin at its next connections until it reports the mode', async () => {
+	const rt = await runtime();
+	const {dev, dk} = await pairDevice(rt, 'ABCDEFGH2345', 'desk');
+	const ready = async (auth: Record<string, unknown>): Promise<Record<string, unknown>> => {
+		const c = await connect(rt, dev, dk);
+		send(c, {t: 'auth', fw: '0.5.1', ...auth});
+		await tick();
+		return c.recv()[0] as Record<string, unknown>;
+	};
+	assert.deepEqual(await ready({debug: false}), {t: 'ready', name: 'desk'});
+
+	const out: string[] = [];
+	await runPin(rt, ['debug', 'on'], ctx0(out));
+	assert.match(out[0] as string, /turns debug mode on when it connects next/);
+	assert.equal((await ready({}))['debug'], true);
+	assert.equal((await ready({debug: false}))['debug'], true);
+	assert.deepEqual(await ready({debug: true}), {t: 'ready', name: 'desk'});
+	assert.equal((await rt.devices.list())[0]?.meta?.wantDebug, undefined);
+
+	await runPin(rt, ['debug', 'on', 'desk'], ctx0(out));
+	assert.match(out.at(-1) as string, /already on/);
+	await assert.rejects(runPin(rt, ['debug', 'maybe'], ctx0()), (e: Error & {kind?: string}) => e.kind === 'usage');
+	await assert.rejects(runPin(rt, ['debug', 'off', 'nope'], ctx0()), (e: Error & {kind?: string}) => e.kind === 'not-found');
+	assert.equal(createPinCommand(rt).subcommands?.find(s => s.name === 'debug')?.agent, 'confirm');
 });
