@@ -2,7 +2,6 @@
 import {createHash} from 'node:crypto';
 import type {Duplex} from 'node:stream';
 import {LIMITS, PIN_PATH} from './config.js';
-import type {WebUpgradeRequest} from './deps/web.js';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 export const OP = {continuation: 0, text: 1, binary: 2, close: 8, ping: 9, pong: 10} as const;
@@ -161,13 +160,16 @@ export class WsConnection {
 	}
 }
 
-const header = (req: WebUpgradeRequest, name: string): string | undefined => {
+/** An upgrade request as the host's server hands it over. */
+export type UpgradeRequest = {method?: string; url?: string; headers: Readonly<Record<string, string | string[] | undefined>>; socket: {remoteAddress?: string}};
+
+const header = (req: UpgradeRequest, name: string): string | undefined => {
 	const v = req.headers[name];
 	return Array.isArray(v) ? v.join(', ') : v;
 };
 
 /** The status an upgrade request is refused with, or 0 when it may become a WebSocket. */
-export function checkUpgrade(req: WebUpgradeRequest): number {
+export function checkUpgrade(req: UpgradeRequest): number {
 	if (req.method !== 'GET' || req.url !== PIN_PATH) return 404;
 	if (header(req, 'origin') !== undefined) return 403;
 	const key = header(req, 'sec-websocket-key');
@@ -180,7 +182,7 @@ export function checkUpgrade(req: WebUpgradeRequest): number {
 	return valid ? 0 : 400;
 }
 
-export function acceptUpgrade(req: WebUpgradeRequest, socket: Duplex): void {
+export function acceptUpgrade(req: UpgradeRequest, socket: Duplex): void {
 	const accept = createHash('sha1').update(`${header(req, 'sec-websocket-key')}${GUID}`).digest('base64');
 	socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
 }

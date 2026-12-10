@@ -1,7 +1,7 @@
 # pin
 
 The pin is a round 1.75" touch screen (Waveshare ESP32-S3-Touch-AMOLED-1.75) running [yenapin](https://github.com/hyenayena/yenapin). It talks with the chat: you send messages, read the answers, and answer the chat's questions and tool permissions on it, as you would in the terminal.
-This module is yena's side: the endpoint `ws(s)://<host>/pin` on the web module's server (its own encryption, not behind the page sign-in), the paired pins, the bridge to the chat, the firmware it hands out, and the `pin` command. The protocol: yenapin's `PROTOCOL.md`.
+This module is yena's side: the endpoint `ws(s)://<host>/pin` on the yenapi host's web server (`host.server`; its own encryption, not behind the page sign-in), the paired pins, the bridge to the chat, the firmware it hands out, and the `pin` command. The protocol: yenapin's `PROTOCOL.md`.
 
 ## Pairing (only you, never an assistant)
 1. Once: `account grant pin` (the pin keys live in the account store, kind `pin`, account `pin-<name>`).

@@ -3,7 +3,7 @@ import {ChatBridge} from './bridge.js';
 import {createPinCommand} from './commands.js';
 import {LIMITS, PIN_PATH} from './config.js';
 import {chatProvider, currentChat, newHostChat} from './deps/chat.js';
-import {clientAddress, registerRoute, registerUpgrade} from './deps/web.js';
+import {clientAddress, registerRoute} from './deps/web.js';
 import {Devices} from './devices.js';
 import {Emotions} from './emotions.js';
 import {registerEyesPages} from './eyes-web.js';
@@ -17,6 +17,7 @@ import {RateGate} from './rate.js';
 
 const plugin: ModulePlugin = host => {
 	const log = (host.log ?? noopLog).child('pin');
+	if (!host.server) throw new Error('pin 0.11 needs a host with its own web server (yenapi)');
 	const emotions = new Emotions(host.dataDir);
 	const rt: Runtime = {
 		emotions,
@@ -35,29 +36,25 @@ const plugin: ModulePlugin = host => {
 	};
 	const gate = new RateGate();
 	let started = false;
-	registerUpgrade({
-		module: 'pin',
-		path: PIN_PATH,
-		handle(req, socket, head) {
-			const ip = clientAddress(req) ?? 'unknown';
-			const status = checkUpgrade(req);
-			if (status !== 0) return refuseUpgrade(socket, status);
-			if (!gate.admit(ip)) return refuseUpgrade(socket, 429);
-			if (!started) {
-				started = true;
-				rt.bridge.start();
-				setInterval(() => rt.pairings.sweep(), 30_000).unref();
-			}
-			acceptUpgrade(req, socket);
-			const ws = new WsConnection(socket, ip, head);
-			let counted = true;
-			const release = (): void => {
-				if (counted) gate.release();
-				counted = false;
-			};
-			serveConnection(ws, rt, release);
-			socket.once('close', release);
-		},
+	host.server.registerUpgrade(PIN_PATH, (req, socket, head) => {
+		const ip = clientAddress(req) ?? 'unknown';
+		const status = checkUpgrade(req);
+		if (status !== 0) return refuseUpgrade(socket, status);
+		if (!gate.admit(ip)) return refuseUpgrade(socket, 429);
+		if (!started) {
+			started = true;
+			rt.bridge.start();
+			setInterval(() => rt.pairings.sweep(), 30_000).unref();
+		}
+		acceptUpgrade(req, socket);
+		const ws = new WsConnection(socket, ip, head);
+		let counted = true;
+		const release = (): void => {
+			if (counted) gate.release();
+			counted = false;
+		};
+		serveConnection(ws, rt, release);
+		socket.once('close', release);
 	});
 	registerRoute({
 		module: 'pin',
