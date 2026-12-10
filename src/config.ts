@@ -23,4 +23,11 @@ export const LIMITS = {
 	firmwareBytes: 8 * 1024 * 1024,
 	firmwareTokenMs: 10 * 60_000,
 	firmwareCheckMs: 10 * 60_000,
+	logLines: 200,
+	logPartChars: 4096,
+	logFileBytes: 8 * 1024 * 1024,
+	logForce: 3,
+	logForceMax: 100,
+	logShow: 50,
+	logShowMax: 2000,
 } as const;

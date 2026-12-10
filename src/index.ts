@@ -9,6 +9,7 @@ import {Emotions} from './emotions.js';
 import {registerEyesPages} from './eyes-web.js';
 import {FirmwareStore} from './firmware.js';
 import {noopLog} from './log.js';
+import {PinLogs} from './logs.js';
 import {Pairings} from './pairing.js';
 import {serveConnection, type Runtime} from './session.js';
 import {acceptUpgrade, checkUpgrade, refuseUpgrade, WsConnection} from './ws.js';
@@ -23,6 +24,7 @@ const plugin: ModulePlugin = host => {
 		pairings: new Pairings(),
 		bridge: new ChatBridge(() => currentChat()?.session, log, () => newHostChat('user')),
 		firmware: new FirmwareStore(host.dataDir),
+		logs: new PinLogs(host.dataDir),
 		log,
 		redact: text => {
 			const c = currentChat();

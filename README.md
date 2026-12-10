@@ -13,6 +13,8 @@ A paired pin answers questions and allows or denies tool calls as you do. `pin f
 - `pin status` (safe): the endpoint, the firmware yena hands out, the pins (online or offline, firmware, last seen), pins waiting to pair.
 - `pin pair <code> [name]`, `pin forget <name>` (deny; refused for an assistant).
 - `pin emotions [send|play <name>]` (safe): the emotions, their folder and the files that do not read; send them to online pins again or play one there.
+- `pin logs show [name] [--lines <n>]` (confirm): the last lines (default 50) yena took of a pin's own log. `pin logs force [name] [count]` (confirm): yena takes the log at the pin's next connections (default 3), however short.
+- The pin's log: a pin keeps its ESP_LOG lines in flash and says in `auth` how many yena has not taken. yena asks for them (`ready` with `logs: true`) when there are more than 200, when the pin asks (its log is three quarters full), or while forced transfers are left; each part is stored in `<data>/pin/logs/<pin>.log` (0600, each line prefixed with `#<boot>`; above 8 MiB the file moves to `<pin>.1.log`) and answered with `logs-ok`. A part already stored is not written twice. Pairing or forgetting a pin resets its log state; the stored lines stay.
 - Firmware updates need no command: when a paired pin connects or asks from its settings, yena looks for the newest release of yenapin on GitHub (at most once per 10 minutes, one look at a time), downloads it when it is newer than the one it keeps (`yenapin.bin` checked against the release's `SHA256SUMS`, the ESP image header, the project name and the version) and offers it; the pin asks before it installs.
 
 ## The chat

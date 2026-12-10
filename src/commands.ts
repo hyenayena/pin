@@ -1,6 +1,7 @@
 import type {Command, CommandContext, StyledBlock} from '../../../src/api.js';
 import {commandError, line, printStyled, sanitizeText, span, table} from './deps/core.js';
 import {webStatus} from './deps/web.js';
+import {LIMITS} from './config.js';
 import {DevicesError} from './devices.js';
 import {newDeviceId, normalizeCode} from './protocol.js';
 import {EMOTION_LIMITS} from './emotions.js';
@@ -56,6 +57,7 @@ async function pair(rt: Runtime, ctx: CommandContext, codeWord: string | undefin
 		const name = await rt.devices.freeName(nameWord);
 		const dev = newDeviceId();
 		await rt.devices.add(name, dev, found.keys.dk);
+		await rt.logs?.reset(name);
 		await found.pending.finish(dev, found.keys, name);
 		rt.log.info('pin paired', {pin: name});
 		ctx.print(`✓ Paired: ${name}. The pin connects now.`);
@@ -80,6 +82,7 @@ async function forget(rt: Runtime, ctx: CommandContext, name: string | undefined
 		throw failed(e);
 	}
 	if (!removed) throw commandError('not-found', `There is no pin "${clip(name, 32)}"`);
+	await rt.logs?.reset(name).catch(err => rt.log.warn('pin log state not reset', {err}));
 	rt.log.info('pin forgotten', {pin: name});
 	ctx.print(`✓ Forgot ${name}. It pairs again with a new code.`);
 }
@@ -111,6 +114,62 @@ async function emotionsCmd(rt: Runtime, ctx: CommandContext, what: string | unde
 	printStyled(ctx, blocks);
 }
 
+/** The pin a command means: the one named, or the only paired pin. */
+async function onePin(rt: Runtime, name: string | undefined): Promise<string> {
+	const pins = (await rt.devices.list().catch(e => Promise.reject(failed(e)))).map(p => p.name);
+	if (name !== undefined) {
+		if (!pins.includes(name)) throw commandError('not-found', `There is no pin "${clip(name, 32)}"`);
+		return name;
+	}
+	if (pins.length === 1) return pins[0] as string;
+	throw commandError('usage', pins.length ? `Name the pin: ${pins.join(', ')}` : 'No pins are paired');
+}
+
+const whole = (word: string, max: number, what: string): number => {
+	const n = /^\d{1,6}$/.test(word) ? Number(word) : NaN;
+	if (!(n >= 1 && n <= max)) throw commandError('invalid', `${what} is a whole number from 1 to ${max}`);
+	return n;
+};
+
+/** The pin's log yena took: the last lines, or the next transfers made mandatory. */
+async function logsCmd(rt: Runtime, ctx: CommandContext, args: string[]): Promise<void> {
+	const logs = rt.logs;
+	if (!logs) throw commandError('failed', 'Pin logs are not available in this process');
+	const [what, ...rest] = args;
+	if (what === undefined) return ctx.showHelp ? ctx.showHelp(['logs']) : ctx.print('pin logs show|force');
+	if (what === 'show') {
+		let lines: number = LIMITS.logShow;
+		const words: string[] = [];
+		for (let i = 0; i < rest.length; i++) {
+			const w = rest[i] as string;
+			if (w === '--lines' || w === '-n') {
+				const v = rest[++i];
+				if (v === undefined) throw commandError('usage', 'Usage: pin logs show [name] [--lines <n>]');
+				lines = whole(v, LIMITS.logShowMax, '--lines');
+			} else if (w.startsWith('-')) throw commandError('usage', `Unknown option ${clip(w, 32)}. Usage: pin logs show [name] [--lines <n>]`);
+			else words.push(w);
+		}
+		if (words.length > 1) throw commandError('usage', 'Usage: pin logs show [name] [--lines <n>]');
+		const name = await onePin(rt, words[0]);
+		const out = await logs.tail(name, lines);
+		if (!out.length) return ctx.print(`No log of ${name} yet. It comes when the pin holds more than ${LIMITS.logLines} lines or asks; pin logs force ${name} takes it at the next connection`);
+		return ctx.print(out.map(l => clip(l, 400)).join('\n'));
+	}
+	if (what === 'force') {
+		if (rest.length > 2) throw commandError('usage', 'Usage: pin logs force [name] [count]');
+		let name: string | undefined = rest[0];
+		let word: string | undefined = rest[1];
+		if (rest.length === 1 && /^\d+$/.test(rest[0] as string)) [name, word] = [undefined, rest[0]];
+		const pin = await onePin(rt, name);
+		const times = word === undefined ? LIMITS.logForce : whole(word, LIMITS.logForceMax, 'The count');
+		await logs.force(pin, times);
+		rt.log.info('pin log forced', {pin, times});
+		const online = livePins().has(pin);
+		return ctx.print(`✓ yena takes ${pin}'s log at the next ${times} connection${times === 1 ? '' : 's'}${online ? ' (it is online now: the first comes when it connects again)' : ''}`);
+	}
+	throw commandError('usage', `Unknown subcommand "${clip(what, 32)}". Usage: pin logs show|force`);
+}
+
 export function createPinCommand(rt: Runtime): Command {
 	return {
 		name: 'pin',
@@ -135,12 +194,39 @@ export function createPinCommand(rt: Runtime): Command {
 			{name: 'forget', usage: 'pin forget <name>', description: 'Unpair a pin and drop its key', agent: 'deny', args: [{name: 'name', description: 'The pin'}]},
 			{
 				name: 'emotions',
-				usage: 'pin emotions [send|play <name>]',
-				description: 'The eyes\' emotions: which files read and which do not; send them to online pins again, or play one there',
+				usage: 'pin emotions [action] [name]',
+				description: 'The eyes\' emotions that read; send them to online pins again, or play one',
 				agent: 'safe',
 				args: [
 					{name: 'action', description: 'send, or play'},
 					{name: 'name', description: 'The emotion to play'},
+				],
+			},
+			{
+				name: 'logs',
+				usage: 'pin logs <subcommand>',
+				description: 'The pin\'s own log that yena took from it',
+				agent: 'safe',
+				args: [{name: 'subcommand', description: 'show or force'}],
+				subcommands: [
+					{
+						name: 'show',
+						usage: 'pin logs show [name] [--lines <n>]',
+						description: 'The last lines of a pin\'s log',
+						agent: 'confirm',
+						args: [{name: 'name', description: 'The pin (default: the only paired one)'}],
+						options: [{name: '--lines', aliases: ['-n'], value: '<n>', description: `How many lines (default ${LIMITS.logShow})`}],
+					},
+					{
+						name: 'force',
+						usage: 'pin logs force [name] [count]',
+						description: 'Take a pin\'s log at its next connections, however short',
+						agent: 'confirm',
+						args: [
+							{name: 'name', description: 'The pin (default: the only paired one)'},
+							{name: 'count', description: `How many connections (default ${LIMITS.logForce})`},
+						],
+					},
 				],
 			},
 		],
@@ -155,8 +241,10 @@ export function createPinCommand(rt: Runtime): Command {
 					return forget(rt, ctx, rest[0]);
 				case 'emotions':
 					return emotionsCmd(rt, ctx, rest[0], rest[1]);
+				case 'logs':
+					return logsCmd(rt, ctx, rest);
 				default:
-					throw commandError('usage', `Unknown subcommand "${clip(sub, 32)}". Usage: pin status|pair|forget|emotions`);
+					throw commandError('usage', `Unknown subcommand "${clip(sub, 32)}". Usage: pin status|pair|forget|emotions|logs`);
 			}
 		},
 	};

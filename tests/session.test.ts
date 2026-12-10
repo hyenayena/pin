@@ -9,6 +9,7 @@ import {createPinCommand} from '../src/commands.js';
 import {Devices} from '../src/devices.js';
 import {FirmwareStore} from '../src/firmware.js';
 import {noopLog} from '../src/log.js';
+import {PinLogs} from '../src/logs.js';
 import {Pairings} from '../src/pairing.js';
 import {b64, ephemeral, hmac, open, pairKeys, seal, sessionChannel, shared, type Channel} from '../src/protocol.js';
 import {livePins, serveConnection, type Runtime} from '../src/session.js';
@@ -67,7 +68,7 @@ function fakeWs(): FakeWs {
 
 async function runtime(): Promise<Runtime> {
 	const dir = await mkdtemp(path.join(os.tmpdir(), 'pin-'));
-	return {devices: new Devices(fakeCredentials(), dir, noopLog), pairings: new Pairings(), bridge: new ChatBridge(() => undefined, noopLog), firmware: new FirmwareStore(dir, Date.now, async () => ({ok: false, status: 404, bytes: async () => Buffer.alloc(0)})), log: noopLog};
+	return {devices: new Devices(fakeCredentials(), dir, noopLog), pairings: new Pairings(), bridge: new ChatBridge(() => undefined, noopLog), firmware: new FirmwareStore(dir, Date.now, async () => ({ok: false, status: 404, bytes: async () => Buffer.alloc(0)})), log: noopLog, logs: new PinLogs(dir)};
 }
 
 const runPin = async (rt: Runtime, args: string[], ctx: Parameters<ReturnType<typeof createPinCommand>['run']>[1]): Promise<void> => createPinCommand(rt).run(args, ctx);
@@ -194,4 +195,78 @@ test('text before the handshake and unknown messages are refused', async () => {
 	serveConnection(ws2, rt);
 	ws2.events.onBinary(Buffer.alloc(40));
 	assert.equal(ws2.closed, true);
+});
+
+const ctx0 = (out: string[] = []) => ({print: (t: string) => out.push(t), clear() {}, exit() {}});
+const send = (c: {ws: FakeWs; ch: Channel}, m: Record<string, unknown>): void => c.ws.events.onBinary(seal(c.ch, Buffer.from(JSON.stringify(m))));
+
+test('yena asks for a long log, stores its parts once each and answers every part', async () => {
+	const rt = await runtime();
+	const {dev, dk} = await pairDevice(rt, 'ABCDEFGH2345', 'desk');
+
+	const short = await connect(rt, dev, dk);
+	send(short, {t: 'auth', fw: '0.5.0', logs: 10});
+	await tick();
+	assert.deepEqual(short.recv()[0], {t: 'ready', name: 'desk'});
+	send(short, {t: 'logs', id: 1, boot: 3, n: 1, x: 'I (5) a: unasked\n', left: 0});
+	await tick();
+	assert.deepEqual(short.recv(), []);
+	short.ws.close(1000);
+
+	const c = await connect(rt, dev, dk);
+	send(c, {t: 'auth', fw: '0.5.0', logs: 250});
+	await tick();
+	assert.deepEqual(c.recv()[0], {t: 'ready', name: 'desk', logs: true});
+	send(c, {t: 'logs', id: 7, boot: 3, n: 2, x: 'I (5) a: one\nW (9) b: two\x1b[2J\n', left: 1});
+	send(c, {t: 'logs', id: 7, boot: 3, n: 2, x: 'I (5) a: one\nW (9) b: two\n', left: 1});
+	send(c, {t: 'logs', id: 8, boot: 4, n: 1, x: 'E (1) c: three\n', left: 0});
+	send(c, {t: 'logs', id: 'x', boot: 4, n: 1, x: 'bad', left: 0});
+	await tick();
+	assert.deepEqual(c.recv(), [{t: 'logs-ok', id: 7}, {t: 'logs-ok', id: 7}, {t: 'logs-ok', id: 8}]);
+	assert.deepEqual(await rt.logs?.tail('desk', 10), ['#3 I (5) a: one', '#3 W (9) b: two[2J', '#4 E (1) c: three']);
+
+	const out: string[] = [];
+	await runPin(rt, ['logs', 'show', '--lines', '2'], ctx0(out));
+	assert.deepEqual(out[0]?.split('\n'), ['#3 W (9) b: two[2J', '#4 E (1) c: three']);
+	c.ws.close(1000);
+});
+
+test('the pin asking, or pin logs force, makes yena take even a short log', async () => {
+	const rt = await runtime();
+	const {dev, dk} = await pairDevice(rt, 'ABCDEFGH2345', 'desk');
+	const ready = async (auth: Record<string, unknown>): Promise<{c: Awaited<ReturnType<typeof connect>>; m: Record<string, unknown>}> => {
+		const c = await connect(rt, dev, dk);
+		send(c, {t: 'auth', fw: '0.5.0', ...auth});
+		await tick();
+		return {c, m: c.recv()[0] as Record<string, unknown>};
+	};
+	assert.equal((await ready({logs: 5, push: true})).m['logs'], true);
+	assert.equal((await ready({logs: 0, push: true})).m['logs'], undefined);
+
+	const out: string[] = [];
+	await runPin(rt, ['logs', 'force', '2'], ctx0(out));
+	assert.match(out[0] as string, /next 2 connections/);
+	assert.equal(await rt.logs?.forced('desk'), 2);
+	const {c, m} = await ready({logs: 5});
+	assert.equal(m['logs'], true);
+	send(c, {t: 'logs', id: 1, boot: 1, n: 1, x: 'I (1) a: x\n', left: 0});
+	await tick();
+	assert.equal(await rt.logs?.forced('desk'), 1);
+
+	await assert.rejects(runPin(rt, ['logs', 'force', 'desk', '0'], ctx0()), (e: Error & {kind?: string}) => e.kind === 'invalid');
+	await assert.rejects(runPin(rt, ['logs', 'show', 'nope'], ctx0()), (e: Error & {kind?: string}) => e.kind === 'not-found');
+	await assert.rejects(runPin(rt, ['logs', 'show', '--bad'], ctx0()), (e: Error & {kind?: string}) => e.kind === 'usage');
+	await runPin(rt, ['forget', 'desk'], ctx0());
+	assert.equal(await rt.logs?.forced('desk'), 0);
+});
+
+test('pin logs: policies and help', async () => {
+	const rt = await runtime();
+	const cmd = createPinCommand(rt);
+	const logs = cmd.subcommands?.find(s => s.name === 'logs');
+	assert.equal(logs?.agent, 'safe');
+	assert.deepEqual(logs?.subcommands?.map(s => [s.name, s.agent]), [['show', 'confirm'], ['force', 'confirm']]);
+	let shown: string[] | undefined;
+	await runPin(rt, ['logs'], {...ctx0(), showHelp: (p?: string[]) => void (shown = p)});
+	assert.deepEqual(shown, ['logs']);
 });

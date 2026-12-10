@@ -5,12 +5,13 @@ import type {Devices} from './devices.js';
 import {compactEmotion, type Emotions} from './emotions.js';
 import {pinGlyphs} from './glyphs.js';
 import {newer, type FirmwareStore} from './firmware.js';
+import {readPart, type PinLogs} from './logs.js';
 import type {Pairings, Pending} from './pairing.js';
 import {b64, ephemeral, hmac, newNonce, NONCE_BYTES, open, seal, sessionChannel, shared, type Channel} from './protocol.js';
 import type {WsConnection} from './ws.js';
 
 // redact: the chat's own redaction (its provider's, and the log's registered secrets) for everything sent to a pin.
-export type Runtime = {devices: Devices; pairings: Pairings; bridge: ChatBridge; firmware: FirmwareStore; log: Logger; redact?: (text: string) => string; emotions?: Emotions};
+export type Runtime = {devices: Devices; pairings: Pairings; bridge: ChatBridge; firmware: FirmwareStore; log: Logger; redact?: (text: string) => string; emotions?: Emotions; logs?: PinLogs};
 
 /** Every string of a message through the redactor: a chat can show a secret it read, and a pin is a second screen. */
 export function redactDeep<T>(value: T, redact: (s: string) => string, depth = 0): T {
@@ -76,6 +77,7 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 	let pin: LivePin | undefined;
 	let detach: (() => void) | undefined;
 	let busy: Promise<void> = Promise.resolve();
+	let takingLogs = false;
 
 	const fail = (code: string, why?: string): void => {
 		if (state === 'done') return;
@@ -160,7 +162,10 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		live.set(pin.name, pin);
 		log.info('pin online', {pin: pin.name, fw});
 		void rt.devices.touch(pin.name, fw);
-		sendSealed({t: 'ready', name: pin.name});
+		const lines = typeof msg['logs'] === 'number' && Number.isInteger(msg['logs']) && msg['logs'] > 0 ? msg['logs'] : 0;
+		takingLogs = rt.logs ? await rt.logs.want(pin.name, lines, msg['push'] === true).catch(err => (log.warn('pin log state not read', {err}), false)) : false;
+		if (takingLogs) log.info('pin log asked', {pin: pin.name, lines, push: msg['push'] === true});
+		sendSealed(takingLogs ? {t: 'ready', name: pin.name, logs: true} : {t: 'ready', name: pin.name});
 		detach = rt.bridge.attach(sendSealed);
 		for (const m of await emotionMessages(rt).catch(err => (log.warn('pin emotions not read', {err}), []))) sendSealed(m);
 		const offer = await updateOffer(rt, fw);
@@ -173,9 +178,18 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 			sendSealed(await updateOffer(rt, pin.fw));
 			return;
 		}
+		if (msg['t'] === 'logs') {
+			const part = takingLogs && rt.logs ? readPart(msg) : undefined;
+			if (!part || !rt.logs) return;
+			await rt.logs.store(pin.name, part);
+			sendSealed({t: 'logs-ok', id: part.id});
+			if (part.left === 0) log.info('pin log taken', {pin: pin.name});
+			return;
+		}
 		if (msg['t'] === 'forget') {
 			log.info('pin forgot its pairing', {pin: pin.name});
 			await rt.devices.remove(pin.name).catch(err => log.warn('pin not removed', {err}));
+			await rt.logs?.reset(pin.name).catch(err => log.warn('pin log state not reset', {err}));
 			ws.close(1000);
 			return;
 		}
