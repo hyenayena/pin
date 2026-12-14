@@ -11,7 +11,7 @@ import {FirmwareStore} from './firmware.js';
 import {noopLog} from './log.js';
 import {PinLogs} from './logs.js';
 import {Pairings} from './pairing.js';
-import {serveConnection, type Runtime} from './session.js';
+import {livePins, serveConnection, type Runtime} from './session.js';
 import {acceptUpgrade, checkUpgrade, refuseUpgrade, WsConnection} from './ws.js';
 import {RateGate} from './rate.js';
 
@@ -36,6 +36,7 @@ const plugin: ModulePlugin = host => {
 	};
 	const gate = new RateGate();
 	let started = false;
+	let sweep: NodeJS.Timeout | undefined;
 	host.server.registerUpgrade(PIN_PATH, (req, socket, head) => {
 		const ip = clientAddress(req) ?? 'unknown';
 		const status = checkUpgrade(req);
@@ -44,7 +45,8 @@ const plugin: ModulePlugin = host => {
 		if (!started) {
 			started = true;
 			rt.bridge.start();
-			setInterval(() => rt.pairings.sweep(), 30_000).unref();
+			sweep = setInterval(() => rt.pairings.sweep(), 30_000);
+			sweep.unref();
 		}
 		acceptUpgrade(req, socket);
 		const ws = new WsConnection(socket, ip, head);
@@ -56,7 +58,7 @@ const plugin: ModulePlugin = host => {
 		serveConnection(ws, rt, release);
 		socket.once('close', release);
 	});
-	registerRoute({
+	const unfw = registerRoute({
 		module: 'pin',
 		endpoint: 'fw',
 		methods: ['GET'],
@@ -69,7 +71,14 @@ const plugin: ModulePlugin = host => {
 			return {status: 200, type: 'application/octet-stream', body: bytes};
 		},
 	});
-	registerEyesPages(rt, emotions);
+	const unpages = registerEyesPages(rt, emotions);
+	// A reload (mod reload): the pins of this copy are let go (they connect again), its routes leave web, its timers stop.
+	host.onDispose?.(() => {
+		for (const off of [unfw, ...unpages]) off();
+		rt.bridge.stop();
+		if (sweep) clearInterval(sweep);
+		for (const p of [...livePins().values()]) p.close();
+	});
 	log.debug('plugin loaded', {limit: LIMITS.pins});
 	return [createPinCommand(rt)];
 };

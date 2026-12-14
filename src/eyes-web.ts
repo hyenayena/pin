@@ -31,16 +31,17 @@ const fail = (rt: Runtime, err: unknown): WebResponse => {
 
 const broadcast = async (rt: Runtime): Promise<void> => void (await sendEmotions(rt));
 
-export function registerEyesPages(rt: Runtime, emotions: Emotions): void {
+export function registerEyesPages(rt: Runtime, emotions: Emotions): (() => void)[] {
+	const offs: (() => void)[] = [];
 	for (const [endpoint, type] of Object.entries(FILES)) {
-		registerRoute({
+		offs.push(registerRoute({
 			module: 'pin',
 			endpoint,
 			methods: ['GET'],
 			handle: async () => ({status: 200, type, body: await readFile(fileURLToPath(new URL(endpoint === 'eyes' ? 'eyes.html' : endpoint, WEB)))}),
-		});
+		}));
 	}
-	registerRoute({
+	offs.push(registerRoute({
 		module: 'pin',
 		endpoint: 'emotions',
 		methods: ['GET'],
@@ -52,8 +53,8 @@ export function registerEyesPages(rt: Runtime, emotions: Emotions): void {
 				return fail(rt, err);
 			}
 		},
-	});
-	registerRoute({
+	}));
+	offs.push(registerRoute({
 		module: 'pin',
 		endpoint: 'emotions/save',
 		methods: ['POST'],
@@ -68,8 +69,8 @@ export function registerEyesPages(rt: Runtime, emotions: Emotions): void {
 				return fail(rt, err);
 			}
 		},
-	});
-	registerRoute({
+	}));
+	offs.push(registerRoute({
 		module: 'pin',
 		endpoint: 'emotions/delete',
 		methods: ['POST'],
@@ -85,8 +86,8 @@ export function registerEyesPages(rt: Runtime, emotions: Emotions): void {
 				return fail(rt, err);
 			}
 		},
-	});
-	registerRoute({
+	}));
+	offs.push(registerRoute({
 		module: 'pin',
 		endpoint: 'emotions/play',
 		methods: ['POST'],
@@ -107,5 +108,6 @@ export function registerEyesPages(rt: Runtime, emotions: Emotions): void {
 				return fail(rt, err);
 			}
 		},
-	});
+	}));
+	return offs;
 }
