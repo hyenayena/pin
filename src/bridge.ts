@@ -4,6 +4,14 @@ import {sanitizeBlock, sanitizeText} from './deps/core.js';
 import {sendWithTime, summarizeArgs, type ChatEvent, type ChatSession, type PermissionDecision, type PermissionRequest} from './deps/chat.js';
 
 export type PinMessage = Record<string, unknown> & {t: string};
+/** Follows the turn that answers one message. */
+export type TurnListener = {
+	delta(text: string): void;
+	/** A whole block of the answer, after its deltas (if any came). */
+	text(text: string): void;
+	ask(questions: string[]): void;
+	end(): void;
+};
 export type ChatSource = () => ChatSession | undefined;
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -71,7 +79,9 @@ export class ChatBridge {
 	#history: Entry[] = [];
 	#live = '';
 	#liveTimer: NodeJS.Timeout | undefined;
-	#queue: string[] = [];
+	#queue: {text: string; listener: TurnListener | undefined}[] = [];
+	/** Who listens to the turn that runs. */
+	#turn: TurnListener | undefined;
 	#poll: NodeJS.Timeout | undefined;
 	readonly #opener: (() => Promise<void>) | undefined;
 
@@ -113,9 +123,10 @@ export class ChatBridge {
 		this.#unsub?.();
 		this.#unsub = undefined;
 		this.#session = s;
+		this.#endTurn();
 		this.#history = [];
 		this.#live = '';
-		this.#queue = [];
+		this.#dropQueue();
 		if (s) this.#unsub = s.subscribe(e => this.#onEvent(e));
 		this.#log.debug('pin bridge follows', {chat: s !== undefined});
 		this.#broadcast({t: 'history', items: []});
@@ -170,9 +181,11 @@ export class ChatBridge {
 			this.#remember({r: 'u', x: screenText(e.text)});
 		} else if (e.type === 'permission-requested') {
 			this.#broadcast(askMessage(e.request));
+			if (e.request.kind !== 'tool') this.#turn?.ask(e.request.questions.map(q => sanitizeText(q.question, 300)));
 		} else if (e.type === 'permission-resolved') {
 			this.#broadcast({t: 'asked', id: e.id});
 		} else if (e.type === 'turn-end') {
+			this.#endTurn();
 			this.#live = '';
 			this.#broadcast({t: 'delta', x: ''});
 			this.#broadcast({t: 'act', x: ''});
@@ -181,10 +194,12 @@ export class ChatBridge {
 		} else if (e.type === 'ui') {
 			const u = e.event;
 			if (u.kind === 'text-delta') {
+				this.#turn?.delta(u.text);
 				this.#live += u.text;
 				if (this.#live.length > 4 * LIMITS.textChars) this.#live = this.#live.slice(-2 * LIMITS.textChars);
 				this.#liveTimer ??= setTimeout(() => this.#flushLive(), LIMITS.deltaMs);
 			} else if (u.kind === 'text') {
+				this.#turn?.text(u.text);
 				this.#live = '';
 				if (this.#liveTimer) clearTimeout(this.#liveTimer);
 				this.#liveTimer = undefined;
@@ -196,20 +211,41 @@ export class ChatBridge {
 		}
 	}
 
+	#endTurn(): void {
+		const turn = this.#turn;
+		this.#turn = undefined;
+		turn?.end();
+	}
+
+	#dropQueue(): void {
+		for (const q of this.#queue.splice(0)) q.listener?.end();
+	}
+
+	#start(s: ChatSession, text: string, listener: TurnListener | undefined): void {
+		this.#endTurn();
+		this.#turn = listener;
+		try {
+			sendWithTime(s, text);
+		} catch (err) {
+			this.#endTurn();
+			throw err;
+		}
+	}
+
 	#drainQueue(): void {
 		const s = this.#session;
 		const next = this.#queue.shift();
 		if (!s || next === undefined) return;
 		try {
-			sendWithTime(s, next);
+			this.#start(s, next.text, next.listener);
 		} catch (err) {
 			this.#log.warn('pin message not sent', {err});
 			this.#broadcast({t: 'err', x: 'Yena did not take the message'});
 		}
 	}
 
-	/** One message from a pin; returns a reply for that pin only. */
-	async handle(msg: Record<string, unknown>): Promise<PinMessage[]> {
+	/** One message from a pin; returns a reply for that pin only. `listener` follows the answer to a `send`. */
+	async handle(msg: Record<string, unknown>, listener?: TurnListener): Promise<PinMessage[]> {
 		this.follow();
 		const s = this.#session;
 		switch (msg['t']) {
@@ -224,15 +260,15 @@ export class ChatBridge {
 					if (failed) return failed;
 					const opened = this.#source();
 					if (!opened || opened.state !== 'idle') return [{t: 'err', x: 'No chat is open in Yena'}];
-					return this.handle(msg);
+					return this.handle(msg, listener);
 				}
 				if (s.state === 'running') {
 					if (this.#queue.length >= 3) return [{t: 'err', x: 'Yena is busy; wait for the answer'}];
-					this.#queue.push(text);
+					this.#queue.push({text, listener});
 					return [{t: 'err', x: 'Queued until Yena finishes'}];
 				}
 				try {
-					sendWithTime(s, text);
+					this.#start(s, text, listener);
 				} catch (err) {
 					this.#log.warn('pin message not sent', {err});
 					return [{t: 'err', x: sanitizeText((err as Error).message ?? 'Not sent', 160)}];
@@ -250,11 +286,11 @@ export class ChatBridge {
 				return ok ? [] : [{t: 'asked', id}];
 			}
 			case 'stop':
-				this.#queue = [];
+				this.#dropQueue();
 				if (s && s.state === 'running') await s.interrupt();
 				return [];
 			case 'new':
-				this.#queue = [];
+				this.#dropQueue();
 				return (await this.#openNew()) ?? [];
 			default:
 				return [];

@@ -3,6 +3,7 @@ import {ChatBridge} from './bridge.js';
 import {createPinCommand} from './commands.js';
 import {LIMITS, PIN_PATH} from './config.js';
 import {chatProvider, currentChat, newHostChat} from './deps/chat.js';
+import {loadVoice} from './deps/voice.js';
 import {clientAddress, registerRoute} from './deps/web.js';
 import {Devices} from './devices.js';
 import {Emotions} from './emotions.js';
@@ -27,6 +28,7 @@ const plugin: ModulePlugin = host => {
 		firmware: new FirmwareStore(host.dataDir),
 		logs: new PinLogs(host.dataDir),
 		log,
+		voice: loadVoice,
 		redact: text => {
 			const c = currentChat();
 			const own = c ? chatProvider(c.providerId)?.redact : undefined;

@@ -30,4 +30,17 @@ export const LIMITS = {
 	logForceMax: 100,
 	logShow: 50,
 	logShowMax: 2000,
+	recSeconds: 60,
+	speakChars: 1500,
+	voiceCheckMs: 30_000,
+} as const;
+
+/** Audio on the wire (PROTOCOL.md, Voice): a sealed frame of AUDIO.mark, the speech's id and 16 kHz mono PCM. */
+export const AUDIO = {
+	mark: 0x01,
+	bytesPerSecond: 32_000,
+	/** 100 ms */
+	chunkBytes: 3200,
+	/** How far ahead of the pin's speaker speech is sent (the pin keeps 12 s). */
+	aheadMs: 4000,
 } as const;

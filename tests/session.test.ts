@@ -298,3 +298,35 @@ test('pin debug reaches the pin at its next connections until it reports the mod
 	await assert.rejects(runPin(rt, ['debug', 'off', 'nope'], ctx0()), (e: Error & {kind?: string}) => e.kind === 'not-found');
 	assert.equal(createPinCommand(rt).subcommands?.find(s => s.name === 'debug')?.agent, 'confirm');
 });
+
+test('a pin that can talk learns the voice mode, sends audio frames and hears the answer; an older one does not', async () => {
+	const rt = await runtime();
+	const {dev, dk} = await pairDevice(rt, 'ABCDEFGH2345', 'desk');
+	const heard: Buffer[] = [];
+	const service = {
+		status: async () => ({hear: {ready: true}, speak: {ready: true}}),
+		transcribe: async (pcm: Buffer) => (heard.push(pcm), 'так'),
+		async *speak() {},
+		warm: async () => undefined,
+	};
+	rt.voice = async () => ({service, spoken: () => ({push: () => [], end: () => []}), reason: () => undefined});
+
+	const old = await connect(rt, dev, dk);
+	send(old, {t: 'auth', fw: '0.5.0'});
+	await tick();
+	assert.equal(old.recv().some(m => m['t'] === 'voice'), false);
+	old.ws.close(1000);
+
+	const c = await connect(rt, dev, dk);
+	send(c, {t: 'auth', fw: '0.6.0', voice: true});
+	await tick();
+	assert.deepEqual(c.recv().slice(0, 2), [{t: 'ready', name: 'desk'}, {t: 'voice', mode: 'on'}]);
+	send(c, {t: 'rec', on: true, answer: true});
+	c.ws.events.onBinary(seal(c.ch, Buffer.from([1, 0, 5, 6])));
+	c.ws.events.onBinary(seal(c.ch, Buffer.from([1, 0, 7, 8])));
+	send(c, {t: 'rec', on: false});
+	await tick();
+	assert.deepEqual(heard, [Buffer.from([5, 6, 7, 8])]);
+	assert.deepEqual(c.recv(), [{t: 'heard', x: 'так'}]);
+	c.ws.close(1000);
+});

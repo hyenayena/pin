@@ -1,6 +1,6 @@
 import type {Logger} from '../../../src/api.js';
 import type {ChatBridge, PinMessage} from './bridge.js';
-import {LIMITS} from './config.js';
+import {AUDIO, LIMITS} from './config.js';
 import type {Devices} from './devices.js';
 import {compactEmotion, type Emotions} from './emotions.js';
 import {pinGlyphs} from './glyphs.js';
@@ -8,10 +8,11 @@ import {newer, type FirmwareStore} from './firmware.js';
 import {readPart, type PinLogs} from './logs.js';
 import type {Pairings, Pending} from './pairing.js';
 import {b64, ephemeral, hmac, newNonce, NONCE_BYTES, open, seal, sessionChannel, shared, type Channel} from './protocol.js';
+import {Talk, type LoadVoice} from './talk.js';
 import type {WsConnection} from './ws.js';
 
 // redact: the chat's own redaction (its provider's, and the log's registered secrets) for everything sent to a pin.
-export type Runtime = {devices: Devices; pairings: Pairings; bridge: ChatBridge; firmware: FirmwareStore; log: Logger; redact?: (text: string) => string; emotions?: Emotions; logs?: PinLogs};
+export type Runtime = {devices: Devices; pairings: Pairings; bridge: ChatBridge; firmware: FirmwareStore; log: Logger; redact?: (text: string) => string; emotions?: Emotions; logs?: PinLogs; voice?: LoadVoice};
 
 /** Every string of a message through the redactor: a chat can show a secret it read, and a pin is a second screen. */
 export function redactDeep<T>(value: T, redact: (s: string) => string, depth = 0): T {
@@ -78,6 +79,7 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 	let detach: (() => void) | undefined;
 	let busy: Promise<void> = Promise.resolve();
 	let takingLogs = false;
+	let talk: Talk | undefined;
 
 	const fail = (code: string, why?: string): void => {
 		if (state === 'done') return;
@@ -96,6 +98,10 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		const redact = rt.redact;
 		const safe = redactDeep(m, s => pinGlyphs(redact ? redact(s) : s));
 		ws.sendBinary(seal(ch, Buffer.from(JSON.stringify(safe), 'utf8')));
+	};
+
+	const sendAudio = (id: number, pcm?: Buffer): void => {
+		if (ch && !ws.closed) ws.sendBinary(seal(ch, Buffer.concat([Buffer.from([AUDIO.mark, id]), ...(pcm ? [pcm] : [])])));
 	};
 
 	const startPairing = (msg: Record<string, unknown>): void => {
@@ -168,6 +174,19 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		if (takingLogs) log.info('pin log asked', {pin: pin.name, lines, push: msg['push'] === true});
 		if (debug !== undefined) log.info('pin debug mode sent', {pin: pin.name, debug});
 		sendSealed({t: 'ready', name: pin.name, ...(takingLogs ? {logs: true} : {}), ...(debug !== undefined ? {debug} : {})});
+		// Firmware that can talk says so; it learns the mode before the chat, so it does not show the wrong screen first.
+		if (msg['voice'] === true && rt.voice) {
+			talk = new Talk({
+				load: rt.voice,
+				send: sendSealed,
+				audio: sendAudio,
+				say: (text, listener) => rt.bridge.handle({t: 'send', x: text}, listener),
+				...(rt.redact && {redact: rt.redact}),
+				log,
+			});
+			await talk.start().catch(err => log.warn('pin voice state not read', {err}));
+			if (ws.closed) return talk.close();
+		}
 		detach = rt.bridge.attach(sendSealed);
 		for (const m of await emotionMessages(rt).catch(err => (log.warn('pin emotions not read', {err}), []))) sendSealed(m);
 		const offer = await updateOffer(rt, fw);
@@ -226,9 +245,17 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 				state = 'done';
 				return ws.close(1008);
 			}
+			if (plain[0] === AUDIO.mark) {
+				if (state === 'online') talk?.audio(plain.subarray(2));
+				return;
+			}
 			const msg = parse(plain.toString('utf8'));
 			if (!msg || typeof msg['t'] !== 'string') return;
 			if (state === 'auth') return serial(() => authenticate(msg));
+			// Not behind the other messages: the audio frames between them are not either.
+			if (msg['t'] === 'rec') return talk?.rec(msg);
+			if (msg['t'] === 'hush') return talk?.hush();
+			if (msg['t'] === 'stop') talk?.hush();
 			serial(() => onlineMessage(msg));
 		},
 		onClose() {
@@ -236,6 +263,7 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 			if (timer) clearTimeout(timer);
 			if (pending) rt.pairings.remove(pending);
 			detach?.();
+			talk?.close();
 			if (pin && live.get(pin.name)?.send === pin.send) {
 				live.delete(pin.name);
 				log.info('pin offline', {pin: pin.name});

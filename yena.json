@@ -1,8 +1,8 @@
 {
 	"name": "pin",
-	"version": "0.11.1",
+	"version": "0.11.2",
 	"category": "connector",
-	"description": "The pin: a round touch screen on your desk (ESP32-S3) that talks with the chat, answers its questions and permissions, and updates itself from yena",
+	"description": "The pin: a round touch screen on your desk (ESP32-S3) that talks with the chat (by voice with the voice module), answers its questions and permissions, and updates itself from yena",
 	"runtime": "node",
 	"entry": "src/index.ts",
 	"skill": "SKILL.md",
@@ -21,6 +21,11 @@
 		"chat": {
 			"source": "chat",
 			"version": "^0.7.37"
+		},
+		"voice": {
+			"source": "voice",
+			"version": "^0.1.0",
+			"optional": true
 		}
 	}
 }

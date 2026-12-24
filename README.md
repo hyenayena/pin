@@ -21,6 +21,12 @@ A paired pin answers questions and allows or denies tool calls as you do. `pin f
 ## The chat
 The bridge follows the chat this process holds (chat's `currentChat()`): messages, the answer being written, tool activity, questions and permissions go to every online pin; messages and answers come back. A message sent while the chat answers waits (up to 3) until it is idle. The chat lives in yena's service (chat 0.7.37), so the pin shows the same chat as the windows. New chat on the pin, or a message when none is open, opens a fresh one there.
 
+## Voice
+With the optional `voice` module installed, a pin that can talk (yenapin 0.6.0) is used by voice: hold its lower button, speak, let go. The words go to the chat as a message and the answer is spoken on the pin, sentence by sentence as it is written. The pin then shows only its eyes, no keyboard and no chat text; the whole conversation is in yena's windows. Without the module the pin keeps its keyboard and the chat on the screen.
+- The provider (local or Gemini) and the voices are chosen in yenapi's settings (Voice). While the chosen one is not ready (no models, no key) the pin keeps its eyes and says what is wrong; the state is looked at again every 30 s.
+- A new recording or a tap silences the speech. A question of the chat can be answered by voice; a tool permission is only allowed or denied by touch.
+- Text is redacted before it is spoken. An answer longer than 1500 characters is spoken up to there; the rest is in the chat. A recording is at most 60 s. Audio is never stored or logged.
+
 ## Eyes and emotions
 The pin draws two cartoon eyes: big on its home, small above everything else. An emotion has up to three
 animations, which the pin plays in a random order, one loop at a time; each is a loop of key poses: size, openness,
