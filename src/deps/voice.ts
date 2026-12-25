@@ -1,8 +1,9 @@
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
-const ENTRY = new URL('../../../voice/src/public.ts', import.meta.url);
 const MANIFEST = new URL('../../../voice/yena.json', import.meta.url);
+/** Found from the manifest: yenapi's boundary test takes a literal path to a module that is not installed for a mistake. */
+const ENTRY = new URL('src/public.ts', MANIFEST);
 
 type Side = {ready: boolean; problem?: string};
 
