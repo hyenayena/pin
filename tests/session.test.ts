@@ -77,11 +77,12 @@ const tick = () => new Promise(r => setTimeout(r, 5));
 const last = (ws: FakeWs) => JSON.parse(ws.texts.at(-1) as string) as Record<string, unknown>;
 
 /** The device side of PIN1, written from the spec, as the firmware does it. */
-async function pairDevice(rt: Runtime, code: string, name?: string): Promise<{dev: string; dk: Buffer}> {
+async function pairDevice(rt: Runtime, code: string, name?: string, was?: {dev: string; dk: Buffer}): Promise<{dev: string; dk: Buffer}> {
 	const ws = fakeWs();
 	serveConnection(ws, rt);
 	const e = ephemeral();
-	ws.events.onText(JSON.stringify({t: 'pair', v: 1, id: '0011223344556677', e: e.pub.toString('base64'), fw: '0.1.0'}));
+	ws.events.onText(JSON.stringify({t: 'pair', v: 1, id: '0011223344556677', e: e.pub.toString('base64'), fw: '0.1.0', ...(was && {was: was.dev, wm: hmac(was.dk, `again:${e.pub.toString('base64')}`).toString('base64')})}));
+	await tick();
 	const wait = last(ws);
 	assert.equal(wait['t'], 'pair-wait');
 	const ey = b64(wait['e'], 32) as Buffer;
@@ -151,6 +152,7 @@ test('a wrong code pairs nothing, and an unknown device is told to pair again', 
 	serveConnection(ws, rt);
 	const e = ephemeral();
 	ws.events.onText(JSON.stringify({t: 'pair', v: 1, id: '0011223344556677', e: e.pub.toString('base64')}));
+	await tick();
 	const ey = b64(last(ws)['e'], 32) as Buffer;
 	const keys = pairKeys(shared(e, ey), 'ABCDEFGH2345', e.pub, ey);
 	ws.events.onText(JSON.stringify({t: 'pair-proof', m: hmac(keys.kd, 'device').toString('base64')}));
@@ -329,4 +331,44 @@ test('a pin that can talk learns the voice mode, sends audio frames and hears th
 	assert.deepEqual(heard, [Buffer.from([5, 6, 7, 8])]);
 	assert.deepEqual(c.recv(), [{t: 'heard', x: 'так'}]);
 	c.ws.close(1000);
+});
+
+test('a paired pin pairs again under its name; the old key works until the new one is used', async () => {
+	const rt = await runtime();
+	const auth = async (c: {ws: FakeWs; ch: Channel}) => {
+		c.ws.events.onBinary(seal(c.ch, Buffer.from(JSON.stringify({t: 'auth', fw: '0.1.0'}))));
+		await tick();
+	};
+	const names = async () => (await rt.devices.list()).map(p => p.name);
+	const first = await pairDevice(rt, 'ABCDEFGH2345', 'desk');
+	const second = await pairDevice(rt, 'BCDEFGH23456', undefined, first);
+	assert.deepEqual(await names(), ['desk']);
+	await auth(await connect(rt, first.dev, first.dk));
+	const c = await connect(rt, second.dev, second.dk);
+	await auth(c);
+	assert.equal(c.recv()[0]?.['name'], 'desk');
+	assert.equal(await rt.devices.byDevice(first.dev), undefined);
+	// a wrong proof of the old key is only a new pin; naming a paired one replaces it
+	await pairDevice(rt, 'CDEFGH234567', undefined, {dev: second.dev, dk: first.dk});
+	assert.deepEqual(await names(), ['desk', 'pin']);
+	const third = await pairDevice(rt, 'DEFGH2345678', 'pin');
+	assert.deepEqual(await names(), ['desk', 'pin']);
+	assert.equal((await rt.devices.byDevice(third.dev))?.name, 'pin');
+	// a known pin under a new name leaves no second entry
+	await pairDevice(rt, 'EFGH23456789', 'hall', third);
+	assert.deepEqual(await names(), ['desk', 'hall']);
+});
+
+test('a key that cannot be read now does not make a pin unknown', async () => {
+	const rt = await runtime();
+	const creds = fakeCredentials();
+	const dir = await mkdtemp(path.join(os.tmpdir(), 'pin-'));
+	rt.devices = new Devices(creds, dir, noopLog);
+	const {dev} = await pairDevice(rt, 'ABCDEFGH2345', 'desk');
+	rt.devices = new Devices({...creds, read: async () => Promise.reject(new Error('locked'))}, dir, noopLog);
+	const ws = fakeWs();
+	serveConnection(ws, rt);
+	ws.events.onText(JSON.stringify({t: 'hello', v: 1, dev, e: ephemeral().pub.toString('base64'), n: Buffer.alloc(16).toString('base64')}));
+	await tick();
+	assert.equal(last(ws)['code'], 'unavailable');
 });

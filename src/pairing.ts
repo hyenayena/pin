@@ -7,6 +7,8 @@ export type Pending = {
 	ed: Buffer;
 	eph: Ephemeral;
 	proof?: Buffer;
+	/** The paired pin this one already is: it proved the key it still holds. */
+	was?: string;
 	at: number;
 	finish(dev: string, keys: PairKeys, name: string): Promise<void>;
 	fail(code: string): void;
