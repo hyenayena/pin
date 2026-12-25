@@ -211,10 +211,15 @@ test('a pin sees chat text through the redactor, and one address holds at most o
 	const {ephemeral} = await import('../src/protocol.js');
 	assert.deepEqual(redactDeep({t: 'msg', x: 'key sk-1', items: [{x: 'sk-1'}], n: 2}, s => s.replaceAll('sk-1', '[k]')), {t: 'msg', x: 'key [k]', items: [{x: '[k]'}], n: 2});
 	const pairings = new Pairings();
-	const pending = (remote: string) => ({remote, id: remote, ed: Buffer.alloc(32), eph: ephemeral(), at: Date.now(), finish: async () => {}, fail() {}});
-	assert.equal(pairings.add(pending('1.2.3.4')), true);
-	assert.equal(pairings.add(pending('1.2.3.4')), false);
-	assert.equal(pairings.add(pending('5.6.7.8')), true);
+	const failed: string[] = [];
+	const pending = (remote: string, id = remote) => ({remote, id, ed: Buffer.alloc(32), eph: ephemeral(), at: Date.now(), finish: async () => {}, fail: (code: string) => void failed.push(`${id} ${code}`)});
+	assert.equal(pairings.add(pending('1.2.3.4', 'old')), true);
+	assert.equal(pairings.add(pending('1.2.3.4', 'new')), true);
+	assert.deepEqual(failed, ['old replaced']);
+	assert.equal(pairings.size, 1);
+	for (const ip of ['5.6.7.8', '5.6.7.9', '5.6.7.10']) assert.equal(pairings.add(pending(ip)), true);
+	assert.equal(pairings.add(pending('5.6.7.11')), false);
+	assert.equal(pairings.add(pending('1.2.3.4', 'newer')), true);
 });
 
 test('emoji sequences become what the pin can draw', async () => {

@@ -32,9 +32,14 @@ export class Pairings {
 
 	add(p: Pending): boolean {
 		this.sweep();
+		// One waiting pin per address: a single client cannot hold every slot and keep the user from pairing. The newest
+		// one counts: a pin that lost its connection comes back while yena still takes the old one for alive.
+		for (const other of this.#pending) {
+			if (other.remote !== p.remote) continue;
+			this.#pending.delete(other);
+			other.fail('replaced');
+		}
 		if (this.#pending.size >= LIMITS.pendingPairings) return false;
-		// One waiting pin per address: a single client cannot hold every slot and keep the user from pairing.
-		for (const other of this.#pending) if (other.remote === p.remote) return false;
 		this.#pending.add(p);
 		return true;
 	}
