@@ -60,6 +60,7 @@ With the optional `voice` module installed, a pin that can talk (yenapin 0.6.0) 
 
 - **Provider:** local or Gemini, and the voices, are chosen in yenapi's settings (Voice). While the chosen one is not ready (no models, no key) the pin keeps its eyes and says what is wrong; the state is looked at again every 30 s.
 - **Stopping:** a new recording or a tap silences the speech.
+- **Interrupting:** a press of the button while yena speaks silences the pin at once and records in the same press: hold and speak, let go to send. Nothing more is made into speech; the whole answer stays in the chat, and the work goes on (the new message waits for its end). A tap only silences; while nothing sounds, a tap stops the answer, as before. A message still being turned into text when the next one is recorded goes to the chat too, but only the answer to the newest is spoken.
 - **Questions:** a question of the chat can be answered by voice; a tool permission is only allowed or denied by touch.
 - **Limits:** an answer longer than 1500 characters is spoken up to there, the rest is in the chat. A recording is at most 60 s.
 - **Privacy:** text is redacted before it is spoken. Audio is never stored or logged.
