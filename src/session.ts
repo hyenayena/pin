@@ -9,7 +9,7 @@ import {readPart, type PinLogs} from './logs.js';
 import type {Pairings, Pending} from './pairing.js';
 import {b64, ephemeral, hmac, newNonce, NONCE_BYTES, open, seal, sessionChannel, shared, type Channel, sameBytes} from './protocol.js';
 import {Talk, type LoadVoice} from './talk.js';
-import type {WsConnection} from './ws.js';
+import type {WsConnection} from './deps/host.js';
 
 // redact: the chat's own redaction (its provider's, and the log's registered secrets) for everything sent to a pin.
 export type Runtime = {devices: Devices; pairings: Pairings; bridge: ChatBridge; firmware: FirmwareStore; log: Logger; redact?: (text: string) => string; emotions?: Emotions; logs?: PinLogs; voice?: LoadVoice};
@@ -98,17 +98,18 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		if (!ch || ws.closed) return;
 		const redact = rt.redact;
 		const safe = redactDeep(m, s => pinGlyphs(redact ? redact(s) : s));
-		ws.sendBinary(seal(ch, Buffer.from(JSON.stringify(safe), 'utf8')));
+		ws.send(seal(ch, Buffer.from(JSON.stringify(safe), 'utf8')));
 	};
 
 	const sendAudio = (id: number, pcm?: Buffer): void => {
-		if (ch && !ws.closed) ws.sendBinary(seal(ch, Buffer.concat([Buffer.from([AUDIO.mark, id]), ...(pcm ? [pcm] : [])])));
+		if (ch && !ws.closed) ws.send(seal(ch, Buffer.concat([Buffer.from([AUDIO.mark, id]), ...(pcm ? [pcm] : [])])));
 	};
 
 	/** The paired pin a pairing request comes from, when it proves the key it still has. */
 	const already = async (msg: Record<string, unknown>): Promise<string | undefined> => {
 		const m = b64(msg['wm'], 32);
 		if (typeof msg['was'] !== 'string' || !DEV_RE.test(msg['was']) || !m) return undefined;
+		// quiet: an unknown pin is refused by the caller
 		const found = await rt.devices.byDevice(msg['was']).catch(() => undefined);
 		return found && sameBytes(hmac(found.key, `again:${String(msg['e'])}`), m) ? found.name : undefined;
 	};
@@ -253,7 +254,7 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 			}
 			fail('invalid');
 		},
-		onBinary(b) {
+		onMessage(b) {
 			if ((state !== 'auth' && state !== 'online') || !ch) return fail('invalid');
 			const plain = open(ch, b);
 			if (!plain) {

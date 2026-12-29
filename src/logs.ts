@@ -1,5 +1,6 @@
-import {appendFile, chmod, mkdir, readFile, rename, stat, writeFile} from 'node:fs/promises';
+import {appendFile, chmod, mkdir, readFile, rename, stat} from 'node:fs/promises';
 import path from 'node:path';
+import {writeFileAtomic} from './deps/host.js';
 import {LIMITS, NAME_RE} from './config.js';
 
 /** One part of a pin's log as the pin sends it (PROTOCOL.md, Logs). */
@@ -40,6 +41,7 @@ export class PinLogs {
 
 	#serial<T>(fn: () => Promise<T>): Promise<T> {
 		const next = this.#queue.then(fn, fn);
+		// quiet: only the order matters here; the caller gets the failure
 		this.#queue = next.catch(() => undefined);
 		return next;
 	}
@@ -56,11 +58,7 @@ export class PinLogs {
 	}
 
 	async #save(): Promise<void> {
-		await mkdir(this.dir, {recursive: true, mode: 0o700});
-		const file = path.join(this.dir, 'state.json');
-		const tmp = `${file}.tmp`;
-		await writeFile(tmp, `${JSON.stringify({v: 1, pins: this.#state ?? {}}, null, '\t')}\n`, {mode: 0o600});
-		await rename(tmp, file);
+		await writeFileAtomic(path.join(this.dir, 'state.json'), `${JSON.stringify({v: 1, pins: this.#state ?? {}}, null, '\t')}\n`);
 	}
 
 	/** How many of the next transfers yena asks for whatever the pin holds. */
@@ -98,6 +96,7 @@ export class PinLogs {
 				const size = await stat(file).then(f => f.size, () => 0);
 				if (size > 0 && size + text.length > LIMITS.logFileBytes) await rename(file, this.file(name, true));
 				await appendFile(file, text, {mode: 0o600});
+				// quiet: it was created with this mode
 				await chmod(file, 0o600).catch(() => undefined);
 				st.lastId = part.id;
 			}

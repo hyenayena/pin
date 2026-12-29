@@ -1,6 +1,7 @@
-import {chmod, mkdir, readFile, rename, writeFile} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {Credentials, Logger} from '../../../src/api.js';
+import {writeFileAtomic} from './deps/host.js';
 import {ACCOUNT_PREFIX, LIMITS, NAME_RE, PIN_KIND} from './config.js';
 
 // debug: the debug mode the pin last reported; wantDebug: the one yena sends at its connections until the pin reports it.
@@ -58,11 +59,7 @@ export class Devices {
 
 	async #save(): Promise<void> {
 		const meta = await this.#load();
-		await mkdir(path.dirname(this.#file), {recursive: true, mode: 0o700});
-		const tmp = `${this.#file}.${process.pid}.tmp`;
-		await writeFile(tmp, `${JSON.stringify({v: 1, pins: meta}, null, '\t')}\n`, {mode: 0o600});
-		await rename(tmp, this.#file);
-		await chmod(this.#file, 0o600).catch(() => undefined);
+		await writeFileAtomic(this.#file, `${JSON.stringify({v: 1, pins: meta}, null, '\t')}\n`);
 	}
 
 	async list(): Promise<PinInfo[]> {
@@ -132,6 +129,7 @@ export class Devices {
 	async replace(name: string, dev: string, key: Buffer): Promise<void> {
 		const meta = await this.#load();
 		const before = meta[name];
+		// quiet: no readable old key: nothing to replace
 		const old = before && (await this.byDevice(before.dev).catch(() => undefined));
 		const hex = key.toString('hex');
 		this.#redact(hex);

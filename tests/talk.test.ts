@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {ChatBridge, type PinMessage} from '../src/bridge.js';
 import type {ChatEvent, ChatSession} from '../src/deps/chat.js';
 import {loadVoice, type Voice} from '../src/deps/voice.js';
-import {noopLog} from '../src/log.js';
+import {noopLog} from '../src/deps/host.js';
 import {Talk} from '../src/talk.js';
 
 class Told extends Error {}

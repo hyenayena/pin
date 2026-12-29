@@ -165,7 +165,7 @@ export class Talk {
 		const v = await this.#port.load();
 		if (v === undefined) return {t: 'voice', mode: 'none'};
 		if (typeof v === 'string') return {t: 'voice', mode: 'off', why: v};
-		const s = await v.service.status().catch(() => undefined);
+		const s = await v.service.status().catch(err => void this.#port.log.debug('voice status not read', {err}));
 		const side = s && !s.hear.ready ? s.hear : s && !s.speak.ready ? s.speak : undefined;
 		if (s && !side) return {t: 'voice', mode: 'on'};
 		return {t: 'voice', mode: 'off', why: sanitizeText(side?.problem ?? 'The voice module does not answer', 160)};
@@ -183,7 +183,7 @@ export class Talk {
 	async start(): Promise<void> {
 		await this.#tell();
 		if (this.#closed) return;
-		this.#timer = setInterval(() => void this.#tell().catch(() => undefined), LIMITS.voiceCheckMs);
+		this.#timer = setInterval(() => void this.#tell().catch(err => this.#port.log.debug('pin not told about the voice', {err})), LIMITS.voiceCheckMs);
 		this.#timer.unref();
 	}
 
@@ -223,7 +223,7 @@ export class Talk {
 			const v = await this.#port.load();
 			if (typeof v === 'object') await v.service.warm();
 		} catch {
-			// the recording itself will tell
+			// quiet: the recording itself will tell
 		}
 	}
 

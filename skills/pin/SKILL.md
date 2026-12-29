@@ -1,6 +1,7 @@
 ---
 name: pin
 description: Work with the pin, the round ESP32 screen on the user's desk - its state, log and debug mode, and the emotions of its cartoon eyes (one JSON file per emotion with three animations of key poses). Use when the pin is offline, slow or misbehaves, or when the user asks for a new emotion or expression, a different look of one, or why an emotion does not show.
+commands: pin
 ---
 
 # The pin

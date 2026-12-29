@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash, generateKeyPairSync, sign} from 'node:crypto';
 import {mkdtemp} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {askMessage, ChatBridge, decisionFor, screenText} from '../src/bridge.js';
 import {FirmwareStore, imageVersion, newer} from '../src/firmware.js';
-import {noopLog} from '../src/log.js';
+import {noopLog} from '../src/deps/host.js';
 import {normalizeCode, open, seal, type Channel} from '../src/protocol.js';
-import {RateGate} from '../src/rate.js';
-import {buildFrame, OP, parseFrame} from '../src/ws.js';
 import type {ChatEvent, ChatSession, PermissionDecision, PermissionRequest} from '../src/deps/chat.js';
 
 test('pairing codes are read the way people type them', () => {
@@ -60,12 +58,19 @@ test('only yenapin app images with an x.y.z version are handed out', async () =>
 	assert.equal(store.download('0'.repeat(32)), undefined);
 });
 
-test('a release is checked against SHA256SUMS and its own version', async () => {
-	const store = new FirmwareStore(await mkdtemp(path.join(os.tmpdir(), 'pinfw-')));
+const releaseKey = generateKeyPairSync('ed25519');
+const releaseKeys = [releaseKey.publicKey.export({format: 'der', type: 'spki'}).subarray(12).toString('base64')];
+const signature = (sums: Buffer): Buffer => Buffer.from(sign(null, sums, releaseKey.privateKey).toString('base64'));
+
+test('a release is checked against its signed SHA256SUMS and its own version', async () => {
+	const store = new FirmwareStore(await mkdtemp(path.join(os.tmpdir(), 'pinfw-')), Date.now, undefined, releaseKeys);
 	const img = image('yenapin', '0.3.0');
 	const sum = createHash('sha256').update(img).digest('hex');
+	const sums = Buffer.from(`${sum}  yenapin.bin\n`);
+	const sigUrl = 'https://github.com/hyenayena/yenapin/releases/download/v0.3.0/SHA256SUMS.sig';
 	const files: Record<string, Buffer> = {
-		'https://github.com/hyenayena/yenapin/releases/download/v0.3.0/SHA256SUMS': Buffer.from(`${sum}  yenapin.bin\n`),
+		'https://github.com/hyenayena/yenapin/releases/download/v0.3.0/SHA256SUMS': sums,
+		[sigUrl]: signature(sums),
 		'https://github.com/hyenayena/yenapin/releases/download/v0.3.0/yenapin.bin': img,
 	};
 	const fetcher = async (url: string) => {
@@ -77,34 +82,10 @@ test('a release is checked against SHA256SUMS and its own version', async () => 
 	files['https://github.com/hyenayena/yenapin/releases/download/v0.3.0/yenapin.bin'] = image('yenapin', '0.3.1');
 	await assert.rejects(store.fetchRelease('0.3.0', fetcher), /does not match/);
 	await assert.rejects(store.fetchRelease('0.4.0', fetcher), /no release v0\.4\.0/);
-});
-
-test('masked frames are parsed, fragments joined by the connection, oversize refused', () => {
-	const mask = Buffer.from([1, 2, 3, 4]);
-	const payload = Buffer.from('hello');
-	const masked = Buffer.from(payload.map((b, i) => b ^ (mask[i & 3] as number)));
-	const frame = Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), mask, masked]);
-	const r = parseFrame(frame, 100);
-	assert.ok('frame' in r && r.frame.op === OP.text && r.frame.payload.toString() === 'hello');
-	assert.deepEqual(parseFrame(Buffer.from([0x81, 0x05, 0, 0, 0, 0, 0]), 100), {close: 1002});
-	assert.deepEqual(parseFrame(Buffer.concat([Buffer.from([0x82, 0x80 | 126, 0x01, 0x00]), mask]), 100), {close: 1009});
-	assert.deepEqual(buildFrame(OP.binary, Buffer.alloc(3)).subarray(0, 2), Buffer.from([0x82, 3]));
-	assert.equal(buildFrame(OP.binary, Buffer.alloc(300)).readUInt16BE(2), 300);
-});
-
-test('the gate limits upgrades per address and open handshakes', () => {
-	let now = 0;
-	const g = new RateGate(() => now);
-	for (let i = 0; i < 16; i++) assert.equal(g.admit(`10.0.0.${i}`), true);
-	assert.equal(g.admit('10.0.1.1'), false);
-	for (let i = 0; i < 16; i++) g.release();
-	for (let i = 0; i < 29; i++) {
-		g.admit('10.0.0.1');
-		g.release();
-	}
-	assert.equal(g.admit('10.0.0.1'), false);
-	now = 61_000;
-	assert.equal(g.admit('10.0.0.1'), true);
+	files[sigUrl] = signature(Buffer.from('another list'));
+	await assert.rejects(store.fetchRelease('0.3.0', fetcher), /not signed with yena's release key/);
+	delete files[sigUrl];
+	await assert.rejects(store.fetchRelease('0.3.0', fetcher), /v0\.3\.0 of yenapin is not signed/);
 });
 
 const tool: PermissionRequest = {
@@ -240,7 +221,9 @@ test('a pin asking gets the newest release: GitHub is asked at most once per win
 	const files = new Map<string, Buffer>();
 	const publish = (v: string) => {
 		const img = image('yenapin', v);
-		files.set(`https://github.com/hyenayena/yenapin/releases/download/v${v}/SHA256SUMS`, Buffer.from(`${createHash('sha256').update(img).digest('hex')}  yenapin.bin\n`));
+		const sums = Buffer.from(`${createHash('sha256').update(img).digest('hex')}  yenapin.bin\n`);
+		files.set(`https://github.com/hyenayena/yenapin/releases/download/v${v}/SHA256SUMS`, sums);
+		files.set(`https://github.com/hyenayena/yenapin/releases/download/v${v}/SHA256SUMS.sig`, signature(sums));
 		files.set(`https://github.com/hyenayena/yenapin/releases/download/v${v}/yenapin.bin`, img);
 	};
 	publish('0.3.0');
@@ -251,11 +234,11 @@ test('a pin asking gets the newest release: GitHub is asked at most once per win
 		const f = files.get(url);
 		return {ok: f !== undefined, status: f ? 200 : 404, bytes: async () => f ?? Buffer.alloc(0)};
 	};
-	const store = new FirmwareStore(await mkdtemp(path.join(os.tmpdir(), 'pinfw-')), () => now, fetcher);
+	const store = new FirmwareStore(await mkdtemp(path.join(os.tmpdir(), 'pinfw-')), () => now, fetcher, releaseKeys);
 	const [a, b] = await Promise.all([store.latest(), store.latest()]);
 	assert.equal(a?.version, '0.3.0');
 	assert.equal(b?.version, '0.3.0');
-	assert.deepEqual(asked, ['latest', 'download/v0.3.0/SHA256SUMS', 'download/v0.3.0/yenapin.bin'], 'two pins at once: one look');
+	assert.deepEqual(asked, ['latest', 'download/v0.3.0/SHA256SUMS', 'download/v0.3.0/SHA256SUMS.sig', 'download/v0.3.0/yenapin.bin'], 'two pins at once: one look');
 
 	latestTag = 'v0.4.0';
 	asked.length = 0;

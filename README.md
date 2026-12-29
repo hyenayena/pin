@@ -8,7 +8,7 @@ This module is yena's side: the endpoint, the paired pins, the bridge to the cha
 |---|---|
 | Category | `connector` |
 | Commands | `pin` |
-| Skill | [SKILL.md](SKILL.md), how a chat writes emotions |
+| Skill | [skills/pin/SKILL.md](skills/pin/SKILL.md), how a chat writes emotions |
 | Depends on | `core`, `web`, `chat`; optional: `voice` |
 | Credentials | `pin: write`, in the account module |
 | Endpoint | `ws(s)://<host>/pin` on the yenapi host's web server (`host.server`); its own encryption, not behind the page sign-in |
@@ -70,7 +70,7 @@ With the optional `voice` module installed, a pin that can talk (yenapin 0.6.0) 
 They need no command. When a paired pin connects, or asks from its settings, yena:
 
 1. looks for the newest release of yenapin on GitHub (at most once per 10 minutes, one look at a time);
-2. downloads it when it is newer than the one it keeps, checking `yenapin.bin` against the release's `SHA256SUMS`, the ESP image header, the project name and the version;
+2. downloads it when it is newer than the one it keeps, checking the signature of the release's `SHA256SUMS` (yena's release key, `src/release-key.ts`; an unsigned release is refused), then `yenapin.bin` against it, the ESP image header, the project name and the version;
 3. offers it; the pin asks before it installs.
 
 ## The pin's log and debug mode

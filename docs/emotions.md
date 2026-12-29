@@ -1,6 +1,6 @@
 # Eyes and emotions
 
-The pin draws two cartoon eyes: big on its home, small above everything else. [SKILL.md](../SKILL.md) tells a chat how to write emotions: the format, every field, and what makes them expressive. Back to the [README](../README.md).
+The pin draws two cartoon eyes: big on its home, small above everything else. [skills/pin/SKILL.md](../skills/pin/SKILL.md) tells a chat how to write emotions: the format, every field, and what makes them expressive. Back to the [README](../README.md).
 
 ## What an emotion is
 
