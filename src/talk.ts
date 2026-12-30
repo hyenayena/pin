@@ -133,11 +133,23 @@ class Reader implements TurnListener {
 	}
 }
 
+/** The answer to a message that a newer recording overtook: it is written, not spoken. */
+const SILENT: TurnListener = {delta() {}, text() {}, ask() {}, end() {}};
+
+/** `no`: the pin's number of it, which its `heard` carries; a pin before 0.8.4 gives none. */
+type Recording = {parts: Buffer[]; bytes: number; answer: boolean; no: number | undefined; gone: AbortController};
+
 /** Talking on one connected pin: its recordings become messages (or an answer to a question), the answers speech. */
 export class Talk {
 	readonly #port: TalkPort;
-	#rec: {parts: Buffer[]; bytes: number; answer: boolean} | undefined;
-	#hearing: AbortController | undefined;
+	/** The one the pin records now. */
+	#rec: Recording | undefined;
+	/** The newest one: only its answer is spoken. */
+	#newest: Recording | undefined;
+	/** Those being turned into text. */
+	readonly #hearing = new Set<Recording>();
+	/** Settles when all before are told and in the chat: they arrive there in the order they were spoken. */
+	#told: Promise<void> = Promise.resolve();
 	#reader: Reader | undefined;
 	#speech = 0;
 	#mode = '';
@@ -153,7 +165,7 @@ export class Talk {
 		const v = await this.#port.load();
 		if (v === undefined) return {t: 'voice', mode: 'none'};
 		if (typeof v === 'string') return {t: 'voice', mode: 'off', why: v};
-		const s = await v.service.status().catch(() => undefined);
+		const s = await v.service.status().catch(err => void this.#port.log.debug('voice status not read', {err}));
 		const side = s && !s.hear.ready ? s.hear : s && !s.speak.ready ? s.speak : undefined;
 		if (s && !side) return {t: 'voice', mode: 'on'};
 		return {t: 'voice', mode: 'off', why: sanitizeText(side?.problem ?? 'The voice module does not answer', 160)};
@@ -171,23 +183,39 @@ export class Talk {
 	async start(): Promise<void> {
 		await this.#tell();
 		if (this.#closed) return;
-		this.#timer = setInterval(() => void this.#tell().catch(() => undefined), LIMITS.voiceCheckMs);
+		this.#timer = setInterval(() => void this.#tell().catch(err => this.#port.log.debug('pin not told about the voice', {err})), LIMITS.voiceCheckMs);
 		this.#timer.unref();
 	}
 
-	/** `rec`: the button is held (`on`) or let go; `cancel` drops the recording; `answer`: only the words are wanted. */
+	/**
+	 * `rec`: the button is held (`on`) or let go; `cancel` drops the recording; `answer`: only the words are wanted. A new
+	 * one silences the speech. One before it that is not text yet still becomes a message, unless this one turns out to be
+	 * a tap (`cancel`), the one before was an answer (it is given anew), or the pin cannot tell the two `heard` apart.
+	 */
 	rec(msg: Record<string, unknown>): void {
 		if (msg['on'] === true) {
 			this.hush();
-			this.#hearing?.abort();
-			this.#rec = {parts: [], bytes: 0, answer: msg['answer'] === true};
+			const no = Number.isSafeInteger(msg['n']) ? (msg['n'] as number) : undefined;
+			for (const r of [...this.#hearing]) if (no === undefined || r.answer) this.#forget(r);
+			this.#rec = this.#newest = {parts: [], bytes: 0, answer: msg['answer'] === true, no, gone: new AbortController()};
 			void this.#warm();
 			return;
 		}
 		const rec = this.#rec;
 		this.#rec = undefined;
+		if (msg['cancel'] === true) for (const r of [...this.#hearing]) this.#forget(r);
 		if (!rec || msg['cancel'] === true) return;
-		this.#recognise(Buffer.concat(rec.parts), rec.answer).catch(err => this.#port.log.warn('pin recording not sent', {err}));
+		this.#hearing.add(rec);
+		const done = this.#recognise(rec, this.#told)
+			.catch(err => this.#port.log.warn('pin recording not sent', {err}))
+			.finally(() => this.#hearing.delete(rec));
+		// One that is dropped holds up nobody, however long its provider takes to notice.
+		this.#told = Promise.race([done, new Promise<void>(resolve => rec.gone.signal.addEventListener('abort', () => resolve(), {once: true}))]);
+	}
+
+	#forget(rec: Recording): void {
+		this.#hearing.delete(rec);
+		rec.gone.abort();
 	}
 
 	async #warm(): Promise<void> {
@@ -195,7 +223,7 @@ export class Talk {
 			const v = await this.#port.load();
 			if (typeof v === 'object') await v.service.warm();
 		} catch {
-			// the recording itself will tell
+			// quiet: the recording itself will tell
 		}
 	}
 
@@ -207,32 +235,37 @@ export class Talk {
 	}
 
 	/** Every recording is answered with one `heard`, empty when there is nothing to use. */
-	async #recognise(pcm: Buffer, answer: boolean): Promise<void> {
-		const gone = new AbortController();
-		this.#hearing = gone;
-		const {signal} = gone;
+	async #recognise(rec: Recording, before: Promise<void>): Promise<void> {
+		const {signal} = rec.gone;
+		const heard = (x: string): void => this.#port.send({t: 'heard', x, ...(rec.no !== undefined && {n: rec.no})});
 		let v: Awaited<ReturnType<LoadVoice>>;
 		let text: string;
 		try {
 			v = await this.#port.load();
 			if (typeof v !== 'object') throw new Error(v ?? 'There is no voice module in Yena');
-			text = sanitizeText(await v.service.transcribe(pcm, {signal}), LIMITS.sendChars).trim();
+			text = sanitizeText(await v.service.transcribe(Buffer.concat(rec.parts), {signal}), LIMITS.sendChars).trim();
 		} catch (err) {
+			await before;
 			if (signal.aborted || this.#closed) return;
 			this.#port.log.warn('pin recording not recognised', {err});
 			const why = typeof v! === 'object' ? (v.reason(err) ?? 'The speech was not recognised') : (err as Error).message;
 			this.#port.send({t: 'err', x: sanitizeText(why, 160)});
-			this.#port.send({t: 'heard', x: ''});
+			heard('');
 			return;
 		}
+		await before;
 		if (signal.aborted || this.#closed) return;
-		this.#port.send({t: 'heard', x: text});
-		if (!text || answer) return;
-		this.#speech = (this.#speech % 255) + 1;
-		const reader = new Reader(this.#port, v, this.#speech);
-		this.#reader?.stop();
-		this.#reader = reader;
-		for (const reply of await this.#port.say(text, reader)) this.#port.send(reply);
+		// From here on it is a message; a tap stops its answer, as any other.
+		this.#hearing.delete(rec);
+		heard(text);
+		if (!text || rec.answer) return;
+		let listener = SILENT;
+		if (rec === this.#newest) {
+			this.#speech = (this.#speech % 255) + 1;
+			this.#reader?.stop();
+			listener = this.#reader = new Reader(this.#port, v, this.#speech);
+		}
+		for (const reply of await this.#port.say(text, listener)) this.#port.send(reply);
 	}
 
 	/** Stops speaking; the chat goes on. */
@@ -245,7 +278,7 @@ export class Talk {
 		this.#closed = true;
 		if (this.#timer) clearInterval(this.#timer);
 		this.#rec = undefined;
-		this.#hearing?.abort();
+		for (const r of [...this.#hearing]) this.#forget(r);
 		this.hush();
 	}
 }

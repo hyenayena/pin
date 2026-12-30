@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto';
-import {mkdir, readdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
+import {mkdir, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {writeFileAtomic} from './deps/host.js';
 
 /**
  * Emotions of the pin's eyes: one JSON file each in <data>/emotions (`.yena/pin/emotions` on the host), edited on
@@ -239,6 +240,7 @@ export class Emotions {
 			);
 			for (const f of await readdir(this.#dir)) {
 				if (!f.endsWith('.json')) continue;
+				// quiet: a file that cannot be read is left alone
 				const now = await readFile(path.join(this.#dir, f)).catch(() => undefined);
 				if (now && RETIRED.has(sha256(now))) await rm(path.join(this.#dir, f), {force: true});
 			}
@@ -246,6 +248,7 @@ export class Emotions {
 			for (const f of await readdir(this.#bundled).catch(() => [] as string[])) {
 				if (!f.endsWith('.json')) continue;
 				const target = path.join(this.#dir, f);
+				// quiet: no file yet
 				const now = await readFile(target).catch(() => undefined);
 				const stale = now !== undefined && OLD_EXAMPLES.has(sha256(now));
 				const first = now === undefined && !seeded.has(f);
@@ -285,9 +288,7 @@ export class Emotions {
 		const {emotions} = await this.list();
 		if (!emotions.some(x => x.name === e.name) && emotions.length >= EMOTION_LIMITS.emotions) throw new EmotionError(`At most ${EMOTION_LIMITS.emotions} emotions`);
 		const file = path.join(this.#dir, `${e.name}.json`);
-		const tmp = `${file}.${process.pid}.tmp`;
-		await writeFile(tmp, `${JSON.stringify(compactEmotion(e), null, '\t')}\n`, {mode: 0o600});
-		await rename(tmp, file);
+		await writeFileAtomic(file, `${JSON.stringify(compactEmotion(e), null, '\t')}\n`);
 		return e;
 	}
 

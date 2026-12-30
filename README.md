@@ -8,7 +8,7 @@ This module is yena's side: the endpoint, the paired pins, the bridge to the cha
 |---|---|
 | Category | `connector` |
 | Commands | `pin` |
-| Skill | [SKILL.md](SKILL.md), how a chat writes emotions |
+| Skill | [skills/pin/SKILL.md](skills/pin/SKILL.md), how a chat writes emotions |
 | Depends on | `core`, `web`, `chat`; optional: `voice` |
 | Credentials | `pin: write`, in the account module |
 | Endpoint | `ws(s)://<host>/pin` on the yenapi host's web server (`host.server`); its own encryption, not behind the page sign-in |
@@ -24,6 +24,8 @@ This module is yena's side: the endpoint, the paired pins, the bridge to the cha
 2. **On the pin:** Wi-Fi, then yena's address. It shows a 12-character code (valid 10 minutes).
 3. **Here:** `pin pair <code> [name]` (the name defaults to `pin`, `pin2`, …). The pin connects at once.
 
+To pair a pin again, choose Pair again in its settings: it shows a new code, and yena replaces its key under the same name. The old pairing works until the new one is done. For a pin that lost its key, name it: `pin pair <code> <name>`.
+
 A paired pin answers questions and allows or denies tool calls as you do. `pin forget <name>` (or Forget pairing on the pin) drops its key.
 
 ## Commands
@@ -33,7 +35,7 @@ A paired pin answers questions and allows or denies tool calls as you do. `pin f
 | Command | Assistant | What it does |
 |---|---|---|
 | `pin status` | safe | The endpoint, the firmware yena hands out, the pins (online or offline, firmware, last seen, debug mode), pins waiting to pair |
-| `pin pair <code> [name]`, `pin forget <name>` | deny | Pairs a pin, or drops its key. Also refused for an assistant's run |
+| `pin pair <code> [name]`, `pin forget <name>` | deny | Pairs a pin (a name already in use: this pin takes its place), or drops its key. Also refused for an assistant's run |
 | `pin emotions [send\|play <name>]` | safe | The emotions, their folder and the files that do not read; sends them to online pins again, or plays one there |
 | `pin debug <on\|off> [name]` | confirm | The pin's debug mode: late-frame and timing lines in its log, a frame counter on the screen |
 | `pin logs show [name] [--lines <n>]` | confirm | The last lines (default 50) yena took of a pin's own log |
@@ -58,6 +60,7 @@ With the optional `voice` module installed, a pin that can talk (yenapin 0.6.0) 
 
 - **Provider:** local or Gemini, and the voices, are chosen in yenapi's settings (Voice). While the chosen one is not ready (no models, no key) the pin keeps its eyes and says what is wrong; the state is looked at again every 30 s.
 - **Stopping:** a new recording or a tap silences the speech.
+- **Interrupting:** a press of the button while yena speaks silences the pin at once and records in the same press: hold and speak, let go to send. Nothing more is made into speech; the whole answer stays in the chat, and the work goes on (the new message waits for its end). A tap only silences; while nothing sounds, a tap stops the answer, as before. A message still being turned into text when the next one is recorded goes to the chat too, but only the answer to the newest is spoken.
 - **Questions:** a question of the chat can be answered by voice; a tool permission is only allowed or denied by touch.
 - **Limits:** an answer longer than 1500 characters is spoken up to there, the rest is in the chat. A recording is at most 60 s.
 - **Privacy:** text is redacted before it is spoken. Audio is never stored or logged.
@@ -67,7 +70,7 @@ With the optional `voice` module installed, a pin that can talk (yenapin 0.6.0) 
 They need no command. When a paired pin connects, or asks from its settings, yena:
 
 1. looks for the newest release of yenapin on GitHub (at most once per 10 minutes, one look at a time);
-2. downloads it when it is newer than the one it keeps, checking `yenapin.bin` against the release's `SHA256SUMS`, the ESP image header, the project name and the version;
+2. downloads it when it is newer than the one it keeps, checking the signature of the release's `SHA256SUMS` (yena's release key, `src/release-key.ts`; an unsigned release is refused), then `yenapin.bin` against it, the ESP image header, the project name and the version;
 3. offers it; the pin asks before it installs.
 
 ## The pin's log and debug mode

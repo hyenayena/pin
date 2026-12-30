@@ -1,6 +1,7 @@
-import {chmod, mkdir, readFile, rename, writeFile} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {Credentials, Logger} from '../../../src/api.js';
+import {writeFileAtomic} from './deps/host.js';
 import {ACCOUNT_PREFIX, LIMITS, NAME_RE, PIN_KIND} from './config.js';
 
 // debug: the debug mode the pin last reported; wantDebug: the one yena sends at its connections until the pin reports it.
@@ -21,6 +22,8 @@ export class Devices {
 	readonly #log: Logger;
 	#meta: Record<string, PinMeta> | undefined;
 	#keys = new Map<string, Buffer>();
+	/** The pairing a new one took the place of, by device id: good until the pin comes back with the new key. */
+	readonly #replaced = new Map<string, {name: string; key: Buffer}>();
 
 	constructor(creds: Credentials | undefined, dataDir: string, log: Logger) {
 		this.#creds = creds;
@@ -45,7 +48,10 @@ export class Devices {
 			const raw = JSON.parse(await readFile(this.#file, 'utf8')) as {v?: unknown; pins?: unknown};
 			const pins = raw.v === 1 && typeof raw.pins === 'object' && raw.pins !== null ? (raw.pins as Record<string, PinMeta>) : {};
 			this.#meta = Object.fromEntries(Object.entries(pins).filter(([n, m]) => NAME_RE.test(n) && typeof m?.dev === 'string'));
-		} catch {
+		} catch (err) {
+			// Only a missing or broken file means "no pins": one that could not be read now must not be saved over empty.
+			const code = (err as {code?: unknown}).code;
+			if (code !== undefined && code !== 'ENOENT') throw new DevicesError('The list of pins could not be read');
 			this.#meta = {};
 		}
 		return this.#meta;
@@ -53,11 +59,7 @@ export class Devices {
 
 	async #save(): Promise<void> {
 		const meta = await this.#load();
-		await mkdir(path.dirname(this.#file), {recursive: true, mode: 0o700});
-		const tmp = `${this.#file}.${process.pid}.tmp`;
-		await writeFile(tmp, `${JSON.stringify({v: 1, pins: meta}, null, '\t')}\n`, {mode: 0o600});
-		await rename(tmp, this.#file);
-		await chmod(this.#file, 0o600).catch(() => undefined);
+		await writeFileAtomic(this.#file, `${JSON.stringify({v: 1, pins: meta}, null, '\t')}\n`);
 	}
 
 	async list(): Promise<PinInfo[]> {
@@ -71,14 +73,18 @@ export class Devices {
 			});
 	}
 
+	/** The paired pin with this id; throws when its key cannot be read now (that is no reason to call it unknown). */
 	async byDevice(dev: string): Promise<{name: string; key: Buffer} | undefined> {
+		const old = this.#replaced.get(dev);
+		if (old) return old;
 		const meta = await this.#load();
 		const name = Object.keys(meta).find(n => meta[n]?.dev === dev);
 		if (!name) return undefined;
 		const cached = this.#keys.get(name);
 		if (cached) return {name, key: cached};
-		const hex = await this.#guard(c => c.read(`${ACCOUNT_PREFIX}${name}`, 'key')).catch(e => {
+		const hex = await this.#guard(c => c.read(`${ACCOUNT_PREFIX}${name}`, 'key')).catch(async e => {
 			if (e instanceof DevicesError) throw e;
+			if ((await this.list()).some(p => p.name === name)) throw e;
 			return undefined;
 		});
 		if (!hex || !HEX_KEY.test(hex)) return undefined;
@@ -119,8 +125,34 @@ export class Devices {
 		await this.#save();
 	}
 
+	/** A paired pin gets a new id and key under its name; the old ones open sessions until the pin uses the new ones. */
+	async replace(name: string, dev: string, key: Buffer): Promise<void> {
+		const meta = await this.#load();
+		const before = meta[name];
+		// quiet: no readable old key: nothing to replace
+		const old = before && (await this.byDevice(before.dev).catch(() => undefined));
+		const hex = key.toString('hex');
+		this.#redact(hex);
+		await this.#guard(c => c.write(`${ACCOUNT_PREFIX}${name}`, 'key', hex));
+		this.#dropReplaced(name);
+		if (before && old) this.#replaced.set(before.dev, old);
+		meta[name] = {...before, dev, pairedAt: new Date().toISOString()};
+		this.#keys.set(name, Buffer.from(key));
+		await this.#save();
+	}
+
+	/** A session opened with this id: a pairing it replaced is over. */
+	confirmed(name: string, dev: string): void {
+		if (!this.#replaced.has(dev)) this.#dropReplaced(name);
+	}
+
+	#dropReplaced(name: string): void {
+		for (const [dev, old] of this.#replaced) if (old.name === name) this.#replaced.delete(dev);
+	}
+
 	async remove(name: string): Promise<boolean> {
 		const meta = await this.#load();
+		this.#dropReplaced(name);
 		const exists = (await this.list()).some(p => p.name === name);
 		if (exists) await this.#guard(c => c.remove(`${ACCOUNT_PREFIX}${name}`));
 		const had = meta[name] !== undefined;

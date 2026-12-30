@@ -9,12 +9,10 @@ import {Devices} from './devices.js';
 import {Emotions} from './emotions.js';
 import {registerEyesPages} from './eyes-web.js';
 import {FirmwareStore} from './firmware.js';
-import {noopLog} from './log.js';
+import {noopLog, RateGate, upgradeHandler} from './deps/host.js';
 import {PinLogs} from './logs.js';
 import {Pairings} from './pairing.js';
 import {livePins, serveConnection, type Runtime} from './session.js';
-import {acceptUpgrade, checkUpgrade, refuseUpgrade, WsConnection} from './ws.js';
-import {RateGate} from './rate.js';
 
 const plugin: ModulePlugin = host => {
 	const log = (host.log ?? noopLog).child('pin');
@@ -36,30 +34,30 @@ const plugin: ModulePlugin = host => {
 			return log.redact ? log.redact(once) : once;
 		},
 	};
-	const gate = new RateGate();
+	const gate = new RateGate(LIMITS);
 	let started = false;
 	let sweep: NodeJS.Timeout | undefined;
-	host.server.registerUpgrade(PIN_PATH, (req, socket, head) => {
-		const ip = clientAddress(req) ?? 'unknown';
-		const status = checkUpgrade(req);
-		if (status !== 0) return refuseUpgrade(socket, status);
-		if (!gate.admit(ip)) return refuseUpgrade(socket, 429);
-		if (!started) {
-			started = true;
-			rt.bridge.start();
-			sweep = setInterval(() => rt.pairings.sweep(), 30_000);
-			sweep.unref();
-		}
-		acceptUpgrade(req, socket);
-		const ws = new WsConnection(socket, ip, head);
-		let counted = true;
-		const release = (): void => {
-			if (counted) gate.release();
-			counted = false;
-		};
-		serveConnection(ws, rt, release);
-		socket.once('close', release);
+	const upgrade = upgradeHandler({
+		path: PIN_PATH,
+		gate,
+		clientAddress: req => clientAddress(req) ?? 'unknown',
+		limits: LIMITS,
+		text: true,
+		onSocket: (ws, ip) => {
+			if (!started) {
+				started = true;
+				rt.bridge.start();
+				sweep = setInterval(() => rt.pairings.sweep(), 30_000);
+				sweep.unref();
+			}
+			let counted = true;
+			serveConnection(ws, rt, () => {
+				if (counted) gate.release(ip);
+				counted = false;
+			});
+		},
 	});
+	host.server.registerUpgrade(PIN_PATH, upgrade);
 	const unfw = registerRoute({
 		module: 'pin',
 		endpoint: 'fw',

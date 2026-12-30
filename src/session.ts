@@ -7,9 +7,9 @@ import {pinGlyphs} from './glyphs.js';
 import {newer, type FirmwareStore} from './firmware.js';
 import {readPart, type PinLogs} from './logs.js';
 import type {Pairings, Pending} from './pairing.js';
-import {b64, ephemeral, hmac, newNonce, NONCE_BYTES, open, seal, sessionChannel, shared, type Channel} from './protocol.js';
+import {b64, ephemeral, hmac, newNonce, NONCE_BYTES, open, seal, sessionChannel, shared, type Channel, sameBytes} from './protocol.js';
 import {Talk, type LoadVoice} from './talk.js';
-import type {WsConnection} from './ws.js';
+import type {WsConnection} from './deps/host.js';
 
 // redact: the chat's own redaction (its provider's, and the log's registered secrets) for everything sent to a pin.
 export type Runtime = {devices: Devices; pairings: Pairings; bridge: ChatBridge; firmware: FirmwareStore; log: Logger; redact?: (text: string) => string; emotions?: Emotions; logs?: PinLogs; voice?: LoadVoice};
@@ -76,6 +76,7 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 	let pending: Pending | undefined;
 	let ch: Channel | undefined;
 	let pin: LivePin | undefined;
+	let device = '';
 	let detach: (() => void) | undefined;
 	let busy: Promise<void> = Promise.resolve();
 	let takingLogs = false;
@@ -97,18 +98,30 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		if (!ch || ws.closed) return;
 		const redact = rt.redact;
 		const safe = redactDeep(m, s => pinGlyphs(redact ? redact(s) : s));
-		ws.sendBinary(seal(ch, Buffer.from(JSON.stringify(safe), 'utf8')));
+		ws.send(seal(ch, Buffer.from(JSON.stringify(safe), 'utf8')));
 	};
 
 	const sendAudio = (id: number, pcm?: Buffer): void => {
-		if (ch && !ws.closed) ws.sendBinary(seal(ch, Buffer.concat([Buffer.from([AUDIO.mark, id]), ...(pcm ? [pcm] : [])])));
+		if (ch && !ws.closed) ws.send(seal(ch, Buffer.concat([Buffer.from([AUDIO.mark, id]), ...(pcm ? [pcm] : [])])));
 	};
 
-	const startPairing = (msg: Record<string, unknown>): void => {
+	/** The paired pin a pairing request comes from, when it proves the key it still has. */
+	const already = async (msg: Record<string, unknown>): Promise<string | undefined> => {
+		const m = b64(msg['wm'], 32);
+		if (typeof msg['was'] !== 'string' || !DEV_RE.test(msg['was']) || !m) return undefined;
+		// quiet: an unknown pin is refused by the caller
+		const found = await rt.devices.byDevice(msg['was']).catch(() => undefined);
+		return found && sameBytes(hmac(found.key, `again:${String(msg['e'])}`), m) ? found.name : undefined;
+	};
+
+	const startPairing = async (msg: Record<string, unknown>): Promise<void> => {
 		const ed = b64(msg['e'], 32);
 		if (typeof msg['id'] !== 'string' || !/^[0-9a-f]{16}$/.test(msg['id']) || !ed) return fail('invalid');
+		const was = await already(msg);
+		if (state !== 'start') return;
 		const eph = ephemeral();
 		pending = {
+			...(was !== undefined && {was}),
 			remote: ws.remote,
 			id: msg['id'],
 			ed,
@@ -140,9 +153,11 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		if (typeof dev !== 'string' || !DEV_RE.test(dev) || !ed || !nd) return fail('invalid');
 		const found = await rt.devices.byDevice(dev).catch(err => {
 			log.warn('pin keys unavailable', {err});
-			return undefined;
+			return 'unavailable' as const;
 		});
 		if (state !== 'start') return;
+		// The pin tries again later; "unknown" would make it drop a good key.
+		if (found === 'unavailable') return fail('unavailable');
 		if (!found) return fail('unknown-device');
 		const eph = ephemeral();
 		const ny = newNonce();
@@ -151,6 +166,7 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		} catch {
 			return fail('invalid');
 		}
+		device = dev;
 		pin = {name: found.name, fw: '', since: Date.now(), remote: ws.remote, send: sendSealed, close: () => ws.close(1000)};
 		state = 'auth';
 		ws.sendText(JSON.stringify({t: 'hello', e: eph.pub.toString('base64'), n: ny.toString('base64')}));
@@ -164,6 +180,7 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		if (timer) clearTimeout(timer);
 		timer = undefined;
 		onAuthenticated();
+		rt.devices.confirmed(pin.name, device);
 		live.get(pin.name)?.close();
 		live.set(pin.name, pin);
 		log.info('pin online', {pin: pin.name, fw});
@@ -227,7 +244,7 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 		onText(s) {
 			const msg = s.length <= 2048 ? parse(s) : undefined;
 			if (!msg) return fail('invalid');
-			if (state === 'start' && msg['t'] === 'pair' && msg['v'] === 1) return startPairing(msg);
+			if (state === 'start' && msg['t'] === 'pair' && msg['v'] === 1) return serial(() => startPairing(msg));
 			if (state === 'start' && msg['t'] === 'hello' && msg['v'] === 1) return serial(() => hello(msg));
 			if (state === 'pairing' && msg['t'] === 'pair-proof' && pending && !pending.proof) {
 				const m = b64(msg['m'], 32);
@@ -237,7 +254,7 @@ export function serveConnection(ws: WsConnection, rt: Runtime, onAuthenticated: 
 			}
 			fail('invalid');
 		},
-		onBinary(b) {
+		onMessage(b) {
 			if ((state !== 'auth' && state !== 'online') || !ch) return fail('invalid');
 			const plain = open(ch, b);
 			if (!plain) {

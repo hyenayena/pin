@@ -1,11 +1,15 @@
 {
 	"name": "pin",
-	"version": "0.11.4",
+	"version": "0.11.9",
 	"category": "connector",
 	"description": "The pin: a round touch screen on your desk (ESP32-S3) that talks with the chat (by voice with the voice module), answers its questions and permissions, and updates itself from yena",
+	"deviations": {
+		"folders": "emotions/ and web/ are the device's drawings and the page that shows them"
+	},
 	"runtime": "node",
 	"entry": "src/index.ts",
-	"skill": "SKILL.md",
+	"host": "^0.11.7",
+	"skills": ["skills/pin/SKILL.md"],
 	"credentials": {
 		"pin": "write"
 	},

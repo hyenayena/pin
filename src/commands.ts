@@ -54,13 +54,18 @@ async function pair(rt: Runtime, ctx: CommandContext, codeWord: string | undefin
 	const found = rt.pairings.match(code);
 	if (!found) throw commandError('not-found', 'No pin is waiting with this code (it is valid 10 minutes; the pin shows a fresh one after that)');
 	try {
-		const name = await rt.devices.freeName(nameWord);
+		// A pin yena knows keeps its name; naming a paired pin puts this one in its place (it lost its key, or is another).
+		const known = nameWord ?? found.pending.was;
+		const again = known !== undefined && (await rt.devices.list()).some(p => p.name === known);
+		const name = again ? known : await rt.devices.freeName(nameWord);
 		const dev = newDeviceId();
-		await rt.devices.add(name, dev, found.keys.dk);
+		if (again) await rt.devices.replace(name, dev, found.keys.dk);
+		else await rt.devices.add(name, dev, found.keys.dk);
+		if (found.pending.was !== undefined && found.pending.was !== name) await rt.devices.remove(found.pending.was);
 		await rt.logs?.reset(name);
 		await found.pending.finish(dev, found.keys, name);
-		rt.log.info('pin paired', {pin: name});
-		ctx.print(`✓ Paired: ${name}. The pin connects now.`);
+		rt.log.info('pin paired', {pin: name, again});
+		ctx.print(`✓ Paired${again ? ' again' : ''}: ${name}. The pin connects now.`);
 	} catch (e) {
 		found.pending.fail('failed');
 		throw failed(e);

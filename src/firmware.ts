@@ -1,7 +1,9 @@
 import {createHash, randomBytes} from 'node:crypto';
-import {chmod, mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
+import {readFile, rm} from 'node:fs/promises';
 import path from 'node:path';
+import {writeFileAtomic} from './deps/host.js';
 import {LIMITS} from './config.js';
+import {RELEASE_KEYS, verifyRelease} from './release-key.js';
 
 export const YENAPIN_REPO = 'https://github.com/hyenayena/yenapin';
 const RELEASES = `${YENAPIN_REPO}/releases`;
@@ -49,13 +51,15 @@ export class FirmwareStore {
 	#loaded = false;
 	readonly #now: () => number;
 	readonly #fetcher: Fetcher;
+	readonly #keys: readonly string[];
 	#checkedAt = -Infinity;
 	#checking: Promise<Firmware | undefined> | undefined;
 
-	constructor(dataDir: string, now: () => number = Date.now, fetcher: Fetcher = defaultFetcher) {
+	constructor(dataDir: string, now: () => number = Date.now, fetcher: Fetcher = defaultFetcher, keys: readonly string[] = RELEASE_KEYS) {
 		this.#dir = path.join(dataDir, 'firmware');
 		this.#now = now;
 		this.#fetcher = fetcher;
+		this.#keys = keys;
 	}
 
 	/** When the last look at GitHub happened (epoch ms), or undefined before the first. */
@@ -110,12 +114,8 @@ export class FirmwareStore {
 	async put(bytes: Buffer): Promise<Firmware> {
 		const version = imageVersion(bytes);
 		const fw: Firmware = {version, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), fetchedAt: new Date(this.#now()).toISOString()};
-		await mkdir(this.#dir, {recursive: true, mode: 0o700});
-		const tmp = path.join(this.#dir, `.yenapin.${process.pid}.tmp`);
-		await writeFile(tmp, bytes, {mode: 0o600});
-		await rename(tmp, path.join(this.#dir, 'yenapin.bin'));
-		await writeFile(path.join(this.#dir, 'firmware.json'), `${JSON.stringify(fw, null, '\t')}\n`, {mode: 0o600});
-		await chmod(path.join(this.#dir, 'yenapin.bin'), 0o600).catch(() => undefined);
+		await writeFileAtomic(path.join(this.#dir, 'yenapin.bin'), bytes);
+		await writeFileAtomic(path.join(this.#dir, 'firmware.json'), `${JSON.stringify(fw, null, '\t')}\n`);
 		this.#current = fw;
 		this.#bytes = bytes;
 		this.#loaded = true;
@@ -145,13 +145,17 @@ export class FirmwareStore {
 		return this.#bytes;
 	}
 
-	/** Downloads a release of yenapin (latest when no version): yenapin.bin checked against the release's SHA256SUMS. */
+	/** Downloads a release of yenapin (latest when no version): yenapin.bin checked against the release's signed SHA256SUMS. */
 	async fetchRelease(version: string | undefined, fetcher: Fetcher = defaultFetcher): Promise<Firmware> {
 		if (version !== undefined && !VERSION_RE.test(version)) throw new Error('A version is x.y.z');
 		const tag = version === undefined ? await this.#latestTag(fetcher) : `v${version}`;
 		const sums = await fetcher(`${RELEASES}/download/${tag}/SHA256SUMS`);
 		if (!sums.ok) throw new Error(sums.status === 404 ? `There is no release ${tag} of yenapin` : `SHA256SUMS: HTTP ${sums.status}`);
-		const line = (await sums.bytes()).toString('utf8').split('\n').find(l => /\s\*?yenapin\.bin$/.test(l.trim()));
+		const sig = await fetcher(`${RELEASES}/download/${tag}/SHA256SUMS.sig`);
+		if (!sig.ok) throw new Error(sig.status === 404 ? `The release ${tag} of yenapin is not signed; nothing was taken` : `SHA256SUMS.sig: HTTP ${sig.status}`);
+		const list = await sums.bytes();
+		verifyRelease(list, (await sig.bytes()).toString('utf8'), this.#keys);
+		const line = list.toString('utf8').split('\n').find(l => /\s\*?yenapin\.bin$/.test(l.trim()));
 		const sum = line?.trim().split(/\s+/)[0];
 		if (!sum || !/^[0-9a-f]{64}$/.test(sum)) throw new Error('The release has no hash for yenapin.bin');
 		const img = await fetcher(`${RELEASES}/download/${tag}/yenapin.bin`);
