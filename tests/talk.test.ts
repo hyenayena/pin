@@ -56,9 +56,10 @@ function fakeVoice(): Fake {
 	return f;
 }
 
-function fakeChat(): {s: ChatSession; emit(e: ChatEvent): void; sent: string[]; set(state: 'idle' | 'running'): void} {
+function fakeChat(): {s: ChatSession; emit(e: ChatEvent): void; sent: string[]; contexts: (string | undefined)[]; set(state: 'idle' | 'running'): void} {
 	const subs = new Set<(e: ChatEvent) => void>();
 	const sent: string[] = [];
+	const contexts: (string | undefined)[] = [];
 	const s = {
 		state: 'idle',
 		pendingPermissions: [],
@@ -66,13 +67,17 @@ function fakeChat(): {s: ChatSession; emit(e: ChatEvent): void; sent: string[]; 
 			subs.add(cb);
 			return () => subs.delete(cb);
 		},
-		send: (t: string) => sent.push(t),
+		send: (t: string, o?: {context?: string}) => {
+			sent.push(t);
+			contexts.push(o?.context);
+		},
 	} as unknown as ChatSession & {state: string};
 	const emit = (e: ChatEvent): void => subs.forEach(cb => cb(e));
 	return {
 		s,
 		emit,
 		sent,
+		contexts,
 		set: state => {
 			s.state = state;
 			emit({type: 'state', state});
@@ -122,6 +127,20 @@ test('the pin is told its mode: keyboard without the module, eyes with it, and w
 	assert.deepEqual(await t.mode(), {t: 'voice', mode: 'on'});
 	f.problem = {speak: 'No models'};
 	assert.deepEqual(await t.mode(), {t: 'voice', mode: 'off', why: 'No models'});
+});
+
+test('a spoken message says so to the assistant, one that waited in the queue too', async () => {
+	const {chat, record} = setup(fakeVoice().voice);
+	record();
+	await until(() => chat.sent.length === 1);
+	chat.set('running');
+	record();
+	await until(() => chat.shown.length > 0);
+	await new Promise(r => setTimeout(r, 30));
+	assert.equal(chat.sent.length, 1);
+	chat.set('idle');
+	assert.equal(chat.sent.length, 2);
+	for (const c of chat.contexts) assert.match(c ?? '', /the user's pin, said aloud/);
 });
 
 test('a recording becomes a message, and its answer is spoken by sentences without secrets', async () => {
