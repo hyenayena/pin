@@ -1,7 +1,7 @@
 import type {Logger} from '../../../src/api.js';
 import {LIMITS} from './config.js';
 import {sanitizeBlock, sanitizeText} from './deps/core.js';
-import {formatDeviceContext, sendWithTime, summarizeArgs, type ChatEvent, type ChatSession, type PermissionDecision, type PermissionRequest} from './deps/chat.js';
+import {formatDeviceContext, sendWithTime, summarizeArgs, type ChatEvent, type ChatSession, type PermissionDecision, type PermissionRequest, type Waiting} from './deps/chat.js';
 
 export type PinMessage = Record<string, unknown> & {t: string};
 /** Follows the turn that answers one message. */
@@ -67,6 +67,15 @@ export function decisionFor(r: PermissionRequest, msg: Record<string, unknown>):
 	return {kind: 'answers', answers};
 }
 
+/** A question of any chat, with who asks: the pin may show another chat than the one that waits. */
+export function waitingMessage({from, request: r}: Pick<Waiting, 'from' | 'request'>, id: string): PinMessage {
+	const m = askMessage({...r, id});
+	const who = sanitizeText(from, 40);
+	if (!who) return m;
+	if (r.kind === 'tool') return {...m, d: [who, m['d']].filter(Boolean).join('\n')};
+	return {...m, qs: (m['qs'] as {h: string}[]).map(q => ({...q, h: q.h ? `${who} · ${q.h}` : who}))};
+}
+
 type Entry = {r: 'u' | 'a'; x: string};
 
 /** Follows the chat this process holds and speaks the pin's messages for it; every live pin is a client. */
@@ -83,6 +92,11 @@ export class ChatBridge {
 	/** Who listens to the turn that runs. */
 	#turn: TurnListener | undefined;
 	#poll: NodeJS.Timeout | undefined;
+	/** What the io module shows here: the questions of every chat. Undefined without it: those of the chat followed. */
+	#waiting: readonly Waiting[] | undefined;
+	/** The questions the pins hold now, by the short name they know them under. */
+	readonly #asks = new Map<string, Waiting>();
+	#asked = 0;
 	readonly #opener: (() => Promise<void>) | undefined;
 
 	// opener: a new chat in yena (the pin's "New chat", and a message when none is open).
@@ -133,6 +147,27 @@ export class ChatBridge {
 		this.#broadcast(this.#stateMessage());
 	}
 
+	/** All that waits for the user (io's output); undefined: io is gone, the bridge shows its own chat's again. */
+	show(waiting: readonly Waiting[] | undefined): void {
+		if (!this.#waiting !== !waiting) for (const r of this.#session?.pendingPermissions ?? []) this.#broadcast(waiting ? {t: 'asked', id: r.id} : askMessage(r));
+		this.#waiting = waiting;
+		const ids = new Set(waiting?.map(w => w.id));
+		for (const [short, w] of this.#asks) {
+			if (ids.has(w.id)) continue;
+			this.#asks.delete(short);
+			this.#broadcast({t: 'asked', id: short});
+		}
+		const held = new Set([...this.#asks.values()].map(w => w.id));
+		for (const w of waiting ?? []) {
+			if (held.has(w.id)) continue;
+			// A pin holds only so many; the next one goes when one is answered.
+			if (this.#asks.size >= LIMITS.asks) break;
+			const short = `w${++this.#asked}`;
+			this.#asks.set(short, w);
+			this.#broadcast(waitingMessage(w, short));
+		}
+	}
+
 	attach(send: (m: PinMessage) => void): () => void {
 		this.#clients.add(send);
 		return () => this.#clients.delete(send);
@@ -156,7 +191,8 @@ export class ChatBridge {
 		this.follow();
 		const out: PinMessage[] = [this.#stateMessage(), {t: 'history', items: this.#history.map(e => ({r: e.r, x: e.x}))}];
 		if (this.#live) out.push({t: 'delta', x: clip(this.#live, LIMITS.deltaChars)});
-		for (const r of this.#session?.pendingPermissions ?? []) out.push(askMessage(r));
+		if (this.#waiting) for (const [short, w] of this.#asks) out.push(waitingMessage(w, short));
+		else for (const r of this.#session?.pendingPermissions ?? []) out.push(askMessage(r));
 		return out;
 	}
 
@@ -180,10 +216,10 @@ export class ChatBridge {
 		} else if (e.type === 'sent') {
 			this.#remember({r: 'u', x: screenText(e.text)});
 		} else if (e.type === 'permission-requested') {
-			this.#broadcast(askMessage(e.request));
+			if (!this.#waiting) this.#broadcast(askMessage(e.request));
 			if (e.request.kind !== 'tool') this.#turn?.ask(e.request.questions.map(q => sanitizeText(q.question, 300)));
 		} else if (e.type === 'permission-resolved') {
-			this.#broadcast({t: 'asked', id: e.id});
+			if (!this.#waiting) this.#broadcast({t: 'asked', id: e.id});
 		} else if (e.type === 'turn-end') {
 			this.#endTurn();
 			this.#live = '';
@@ -278,7 +314,16 @@ export class ChatBridge {
 			}
 			case 'answer': {
 				const id = typeof msg['id'] === 'string' ? msg['id'] : '';
-				const r = s?.pendingPermissions.find(p => p.id === id);
+				const waiting = this.#asks.get(id);
+				if (waiting) {
+					const d = decisionFor(waiting.request, msg);
+					// The pin has let go of the question, so it gets it again.
+					if (!d) return [{t: 'err', x: 'That answer does not fit the question'}, waitingMessage(waiting, id)];
+					const ok = waiting.answer(d);
+					this.#log.info('pin answered', {kind: waiting.request.kind, decision: d.kind, ok});
+					return ok ? [] : [{t: 'asked', id}];
+				}
+				const r = this.#waiting ? undefined : s?.pendingPermissions.find(p => p.id === id);
 				if (!s || !r) return [{t: 'asked', id}];
 				const d = decisionFor(r, msg);
 				if (!d) return [{t: 'err', x: 'That answer does not fit the question'}];

@@ -2,7 +2,7 @@ import type {ModulePlugin} from '../../../src/api.js';
 import {ChatBridge} from './bridge.js';
 import {createPinCommand} from './commands.js';
 import {LIMITS, PIN_PATH} from './config.js';
-import {chatProvider, currentChat, newHostChat} from './deps/chat.js';
+import {chatProvider, currentChat, ioChanged, newHostChat, offerOutput} from './deps/chat.js';
 import {loadVoice} from './deps/voice.js';
 import {clientAddress, registerRoute} from './deps/web.js';
 import {Devices} from './devices.js';
@@ -71,10 +71,20 @@ const plugin: ModulePlugin = host => {
 			return {status: 200, type: 'application/octet-stream', body: bytes};
 		},
 	});
+	// The io module shows every chat's questions here, unless the user switched the pin off there.
+	const offOutput = offerOutput(host.events, {
+		id: 'pin',
+		label: 'Pin',
+		description: 'Questions and permissions of every chat on your paired pins; you can answer there',
+		state: () => (livePins().size > 0 ? `online: ${[...livePins().keys()].join(', ')}` : 'no pin is online'),
+		show: waiting => rt.bridge.show(waiting),
+		release: () => rt.bridge.show(undefined),
+	});
+	ioChanged(host.events);
 	const unpages = registerEyesPages(rt, emotions);
 	// A reload (mod reload): the pins of this copy are let go (they connect again), its routes leave web, its timers stop.
 	host.onDispose?.(() => {
-		for (const off of [unfw, ...unpages]) off();
+		for (const off of [unfw, offOutput, ...unpages]) off();
 		rt.bridge.stop();
 		if (sweep) clearInterval(sweep);
 		for (const p of [...livePins().values()]) p.close();

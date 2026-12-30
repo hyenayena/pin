@@ -8,7 +8,7 @@ import {askMessage, ChatBridge, decisionFor, screenText} from '../src/bridge.js'
 import {FirmwareStore, imageVersion, newer} from '../src/firmware.js';
 import {noopLog} from '../src/deps/host.js';
 import {normalizeCode, open, seal, type Channel} from '../src/protocol.js';
-import type {ChatEvent, ChatSession, PermissionDecision, PermissionRequest} from '../src/deps/chat.js';
+import type {ChatEvent, ChatSession, PermissionDecision, PermissionRequest, Waiting} from '../src/deps/chat.js';
 
 test('pairing codes are read the way people type them', () => {
 	assert.equal(normalizeCode('abcd-efgh-jkmn'), 'ABCDEFGHJKMN');
@@ -172,6 +172,40 @@ test('the bridge follows the chat, relays its events and takes the pin\'s messag
 	assert.deepEqual(await bridge.handle({t: 'answer', id: 't1', k: 'allow'}), []);
 	assert.deepEqual(f.answers, [['t1', {kind: 'allow'}]]);
 	assert.deepEqual(await bridge.handle({t: 'answer', id: 'nope', k: 'allow'}), [{t: 'asked', id: 'nope'}]);
+});
+
+test('the io module shows the questions of every chat on the pin, eight at a time, and takes the answers', async () => {
+	const f = fakeSession();
+	const bridge = new ChatBridge(() => f.s, noopLog);
+	bridge.follow();
+	const got: Record<string, unknown>[] = [];
+	bridge.attach(m => got.push(m));
+	const answered: [string, PermissionDecision][] = [];
+	const wait = (id: string, request: PermissionRequest): Waiting => ({id, from: 'Build', request, windows: 0, answer: d => (answered.push([id, d]), true)});
+	const all = [wait('c1:q1', question), ...Array.from({length: 8}, (_, i) => wait(`c2:t${i}`, tool))];
+	bridge.show(all);
+	assert.deepEqual(got[0], {t: 'asked', id: 't1'}, 'the chat\'s own come with the others now');
+	const asks = got.filter(m => m['t'] === 'ask');
+	assert.equal(asks.length, 8);
+	assert.equal((asks[0]!['qs'] as {h: string}[])[0]!.h, 'Build · Pick');
+	assert.match(String(asks[1]!['d']), /^Build\n/);
+	assert.deepEqual(bridge.snapshot().filter(m => m['t'] === 'ask'), asks, 'a pin that connects gets the same');
+
+	const id = String(asks[0]!['id']);
+	assert.equal((await bridge.handle({t: 'answer', id, k: 'answers', a: {other: 'B'}})).at(-1)?.['id'], id, 'asked again when the answer does not fit');
+	assert.deepEqual(await bridge.handle({t: 'answer', id, k: 'answers', a: {'Which one?': 'B'}}), []);
+	assert.deepEqual(answered, [['c1:q1', {kind: 'answers', answers: {'Which one?': 'B'}}]]);
+	got.length = 0;
+	bridge.show(all.slice(1));
+	assert.deepEqual(got.map(m => m['t']), ['asked', 'ask'], 'the ninth takes its place');
+
+	got.length = 0;
+	bridge.show([]);
+	f.emit({type: 'permission-requested', request: question, pending: 2});
+	assert.ok(got.every(m => m['t'] === 'asked') && got.length === 8, 'switched off: no question comes');
+	got.length = 0;
+	bridge.show(undefined);
+	assert.deepEqual(got.map(m => [m['t'], m['id']]), [['ask', 't1']], 'without io the chat\'s own again');
 });
 
 test('a message with no chat open starts one through the opener; without an opener the pin is told to start it in Yena', async () => {

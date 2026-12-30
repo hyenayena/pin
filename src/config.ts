@@ -21,6 +21,8 @@ export const LIMITS = {
 	trustedIps: 64,
 	trackedIps: 10_000,
 	pins: 8,
+	/** Questions a pin keeps at once (yenapin's ASK_MAX). */
+	asks: 8,
 	history: 30,
 	textChars: 6000,
 	sendChars: 4000,
