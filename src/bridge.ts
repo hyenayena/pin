@@ -1,7 +1,7 @@
 import type {Logger} from '../../../src/api.js';
 import {LIMITS} from './config.js';
 import {sanitizeBlock, sanitizeText} from './deps/core.js';
-import {sendWithTime, summarizeArgs, type ChatEvent, type ChatSession, type PermissionDecision, type PermissionRequest} from './deps/chat.js';
+import {formatDeviceContext, sendWithTime, summarizeArgs, type ChatEvent, type ChatSession, type PermissionDecision, type PermissionRequest} from './deps/chat.js';
 
 export type PinMessage = Record<string, unknown> & {t: string};
 /** Follows the turn that answers one message. */
@@ -225,7 +225,8 @@ export class ChatBridge {
 		this.#endTurn();
 		this.#turn = listener;
 		try {
-			sendWithTime(s, text);
+			// Only a spoken message has a listener: it reads the answer aloud.
+			sendWithTime(s, text, {context: formatDeviceContext({device: 'pin', spoken: listener !== undefined})});
 		} catch (err) {
 			this.#endTurn();
 			throw err;

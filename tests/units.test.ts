@@ -123,9 +123,10 @@ test('answers are shown without markdown marks', () => {
 	assert.equal(screenText('# Title\n**bold** and `code`\n```ts\nx\n```\n\n\n\nend'), 'Title\nbold and code\nx\n\nend');
 });
 
-function fakeSession(): {s: ChatSession; emit(e: ChatEvent): void; sent: string[]; answers: [string, PermissionDecision][]} {
+function fakeSession(): {s: ChatSession; emit(e: ChatEvent): void; sent: string[]; contexts: (string | undefined)[]; answers: [string, PermissionDecision][]} {
 	const subs = new Set<(e: ChatEvent) => void>();
 	const sent: string[] = [];
+	const contexts: (string | undefined)[] = [];
 	const answers: [string, PermissionDecision][] = [];
 	const s = {
 		state: 'idle',
@@ -135,8 +136,9 @@ function fakeSession(): {s: ChatSession; emit(e: ChatEvent): void; sent: string[
 			subs.add(cb);
 			return () => subs.delete(cb);
 		},
-		send(text: string) {
+		send(text: string, opts?: {context?: string}) {
 			sent.push(text);
+			contexts.push(opts?.context);
 		},
 		answerPermission(id: string, d: PermissionDecision) {
 			answers.push([id, d]);
@@ -144,7 +146,7 @@ function fakeSession(): {s: ChatSession; emit(e: ChatEvent): void; sent: string[
 		},
 		async interrupt() {},
 	} as unknown as ChatSession;
-	return {s, emit: e => subs.forEach(cb => cb(e)), sent, answers};
+	return {s, emit: e => subs.forEach(cb => cb(e)), sent, contexts, answers};
 }
 
 test('the bridge follows the chat, relays its events and takes the pin\'s messages', async () => {
@@ -166,6 +168,7 @@ test('the bridge follows the chat, relays its events and takes the pin\'s messag
 
 	assert.deepEqual(await bridge.handle({t: 'send', x: ' hi '}), []);
 	assert.equal(f.sent.length, 1);
+	assert.match(f.contexts[0] ?? '', /the user's pin, typed/);
 	assert.deepEqual(await bridge.handle({t: 'answer', id: 't1', k: 'allow'}), []);
 	assert.deepEqual(f.answers, [['t1', {kind: 'allow'}]]);
 	assert.deepEqual(await bridge.handle({t: 'answer', id: 'nope', k: 'allow'}), [{t: 'asked', id: 'nope'}]);
