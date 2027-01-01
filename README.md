@@ -46,6 +46,7 @@ A paired pin answers questions and allows or denies tool calls as you do. `pin f
 The bridge follows the chat this process holds (chat's `currentChat()`). The chat lives in yena's service, so the pin shows the same chat as the windows.
 
 - Messages, the answer being written, tool activity, questions and permissions go to every online pin; messages and answers come back.
+- With the `io` module the questions and permissions of every chat come, eight at a time, with the name of the chat; `io off pin` stops them. Without it, those of the chat shown.
 - A message sent while the chat answers waits (up to 3) until it is idle.
 - New chat on the pin, or a message when none is open, opens a fresh one there.
 
